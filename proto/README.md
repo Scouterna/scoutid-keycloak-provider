@@ -68,9 +68,8 @@ Persistent Scoutnet tokens are only issued when the provider sends `app_id`, i.e
 Users in `fake-bankid`: Förälder A, B, C. In `fake-freja`: Förälder A, C (same personnummer
 as in fake-bankid, but different opaque `sub`). Username = password = `forelder-a`,
 `forelder-b`, `forelder-c`. The ID token has `personnummer` (12 digits) and `sub` (opaque UUID).
-Broker client in the fake realms: `scoutid` / `scoutid-secret`. The IdPs currently use the
-default `first broker login` flow (a master user is created silently, no person-user logic yet)
-and have no IdP mappers.
+Broker client in the fake realms: `scoutid` / `scoutid-secret`. The IdPs use the flows
+"ScoutID e-ID first login" and "ScoutID e-ID post login" (Phase 2, below) and have no IdP mappers.
 
 ## Demo websites
 
@@ -102,7 +101,11 @@ Authorization: Bearer mock-service-token          (LINK_SERVICE_TOKEN)
 {"personnummer": "190001010001"}
 -> [{"member_no": 9100001, "relation": "self"}, {"member_no": 9100005, "relation": "guardian"}, ...]
 ```
-"self" only if the person is a member; guardian entries only for children who are members.
+"self" only if the person is a member; guardian entries only for children who are members. Each entry also has
+`first_name`, `last_name`, `email` (the provider creates a member stub from them; without an email Keycloak's
+profile verification would interrupt the login). The provider only asks when the authenticator config
+`scoutid.links.scoutnet` is `true` (it is in the prototype), and treats any non-200 answer (404 while off)
+as "cannot answer": cached links are kept (D14).
 From inside compose: `http://mock-scoutnet:8080/api/ext/link/accounts`.
 
 ## Layout
@@ -121,13 +124,53 @@ From inside compose: `http://mock-scoutnet:8080/api/ext/link/accounts`.
   (`DeviceCookieData`: accounts with their `AuthMethod`, and website bindings clientId -> session).
 - Pages are the theme's (`account-chooser.ftl`, and `login.ftl` with `addAccountBackUrl`). The provider sets these
   FreeMarker attributes, which reach `kcContext` (contract: `src/login/multiAccount.ts` in the theme):
-  `serviceName`, `mode` (`self`|`chooser`), `singleAccount`, `canAddChild` (always false in Phase 1),
+  `serviceName`, `mode` (`self`|`chooser`), `singleAccount`, `canAddChild` (true when an e-ID person, assurance `eid`, is logged in and the service accepts guardian sessions),
   `accounts[]` = `key`, `displayName`, `memberNo`, `primaryGroup`, `badge` (`loggedIn`|`eid`|`guardian`), `eligible`,
   `ineligibleReason` (`notAvailableHere`), `needsReconnect`. The chooser form posts `selectedAccount=<key>` or
-  `action=add|logoutAll` (`addChild` is ignored until Phase 2).
+  `action=add|addChild|logoutAll`.
 - A dead stored Scoutnet token (`needsReconnect`) is detected when the chooser renders (throttled by the config's
   `scoutnet.fetch.interval.minutes`, 0 in the prototype); selecting such an account opens its password form with the
   member number prefilled and a back link; the password login reuses that account's session.
-- Extension points for e-ID people and guardian sessions: `AccountEligibility` (method filter per mode), `AuthMethod`
-  (`BANKID_SELF`, `BANKID_GUARDIAN` are already in the cookie format and `badge()`), `DeviceCookieData.addAccount`,
-  `canAddChild` and the `addChild` action in `AccountChooserAuthenticator`.
+## Phase 2: person users, links, e-ID and guardian sessions
+
+Code: `se.scouterna.keycloak.person` (person logic) and `se.scouterna.keycloak.chooser` (sessions).
+
+- **Person user** `p-<uuid>@eid` (renamed `<member_no>@eid` while a self link exists, and back). Attributes (not in
+  the user profile, so hidden from the account console): `pnr_hmac` (HMAC-SHA256 of the normalised 12 digits, key =
+  realm attribute `scoutid.pnr.hmac.key`, generated on first use; a vault in production), `scoutid_link`
+  (`type|memberNo|source|created`, multi-valued), `scoutid_not_member`. The clear personnummer exists only in the
+  brokered-login auth note during the e-ID login and is never stored, logged or hashed into events.
+- **e-ID login** (`EidPersonAuthenticator` in the IdP's first login flow, `EidLoginAuthenticator` in its post login
+  flow): find or create the person by `pnr_hmac`, link the IdP identity one-to-one, optionally sync links from
+  Scoutnet, show `linked-accounts-found.ftl` for new links, offer `connect-self.ftl` (no self link and not "not a
+  member"), then open the **person session** (a user session of the person user, listed in `SCOUTID_DEVICE` as method
+  `person`, never offered to services) and restart the browser flow. The chooser then offers the person's links.
+  Choosing one opens an ordinary member session (`BANKID_SELF` / `BANKID_GUARDIAN`) with notes `delegated_by`,
+  `scoutid_auth_method`, `scoutid_assurance`.
+- **Assurance** (`LinkPolicy`, the one place for the policy): `eid` or `scoutnet-password`. Both may use existing links;
+  only `eid` may create a guardian link. A password login to an account that is a person's self link (or with a
+  personnummer as username) makes that person the anchor with assurance `scoutnet-password` (D31); that person session
+  ends when the account's own password session ends.
+- **Lifetime**: a linked session never outlives its person session. It is checked on every chooser/attach use
+  (`AccountList.build`) and ended with the person session on logout-all. Known gap: Keycloak has no hook for a
+  person session expiring or being removed, so tokens already issued, and refresh of a linked session, work until the
+  next chooser use. A production version needs a session-removed listener or short linked-session lifespans.
+- **Self-only** services (`ledarportalen`) never get guardian sessions: `AccountEligibility`, plus a refused and
+  audited attempt if a guardian entry is posted anyway.
+- **Connect child**: chooser "Lägg till barn" -> `linked-accounts.ftl` (also lists/removes links). Child credentials ->
+  Scoutnet authenticate -> guardian link plus the child's persistent token. Own personnummer offers a self link, own
+  self-linked account is refused, already linked says so.
+- **Tokens**: client scope `scoutid-delegation` (in the clients' default scopes) with mapper `scoutid-delegation-mapper`:
+  `scoutid_relation` = `self`|`guardian`; guardian sessions also get `act: {"sub": "<person user id>"}`. A realm-wide
+  default scope needs infra work (setting `defaultDefaultClientScopes` replaces the whole list).
+- **Audit**: Keycloak events (`CUSTOM_REQUIRED_ACTION`, detail `scoutid_event`): `link_created`, `link_removed`,
+  `person_renamed`, `link_sync`, `guardian_session_opened`, `account_chosen`, `delegated_session_refused`. Events are
+  enabled in `01-realm.yaml` (90 days). Admin console: Events.
+- **Phase 1 fix**: an account without a stored token (no "remember me") is usable; only a stored token that fails
+  and cannot be refreshed means "reconnect needed".
+- Theme changes: `Template.tsx` hides the generated person username on the connect-self and found pages;
+  `LinkedAccounts.tsx` puts the "connect self" button in its own form.
+
+Tests: `./mvnw test` (unit: personnummer/HMAC, links, policy, eligibility, username lifecycle);
+`python3 proto/e2e_test.py` (HTTP, Phase 1 + 2); `proto/browser-test.cjs` (Chromium, takes the screenshot dir as
+argument; Phase 1 + 2).

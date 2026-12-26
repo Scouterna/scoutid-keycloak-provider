@@ -1,6 +1,6 @@
 # Multi-Account Login and Parental Access — Design
 
-**Status: design only, nothing implemented.** Extends Phase 3 and Phase 4 in
+**Status: design; Phase 1 and Phase 2 prototyped on branch `proto/multi-account` (see `proto/README.md`).** Extends Phase 3 and Phase 4 in
 [persistent-token-plan.md](persistent-token-plan.md). Based on `origin/main`
 (provider `899913f`). The repos have no `master` branch.
 
@@ -366,6 +366,12 @@ identity provider in Keycloak.
 - Confirm with Scoutnet that member numbers are never reused for another person.
 
 ## To verify with a prototype before committing
+
+**Phase 2 findings:** a finished first-broker login cannot open a second member session in the same root auth session
+("different user already authenticated"), so the post-login step opens the person session and restarts the browser flow;
+the chooser then creates member sessions. Keycloak has no provider event for removed user sessions, so "linked
+sessions end with the person session" is enforced on use only (tokens already issued live on). No realm-wide default
+client scope without replacing the default list. Scoutnet link responses need name and email for stub members.
 
 These come from the Keycloak code's design, not from verified documentation. Test them
 against Keycloak 26.8:
