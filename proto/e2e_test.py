@@ -221,7 +221,7 @@ def main():
     check("'Lägg till konto' shows the password form with a way back (addAccountBackUrl)", kind_of(res) == "password" and "/login-actions/restart?client_id=" in res[1].kc.get("addAccountBackUrl", ""),
           res[1].kc.get("addAccountBackUrl") if res[0] == "page" else res)
     back = b.follow(urljoin(res[1].kc["addAccountBackUrl"]), stop=REDIRECT[LED])
-    check("  ...following the back link shows the account page again and keeps A signed in", kind_of(back) == "continue" and "9100001@scoutnet" in live_sessions(), kind_of(back))
+    check("  ...following the back link shows the chooser again (the original prompt=select_account is kept) and A stays signed in", kind_of(back) == "chooser" and "9100001@scoutnet" in live_sessions(), kind_of(back))
     res = b.post_form(back[1], {"action": "add"})
     res = b.password_login(res[1], "B")
     check("B logs in without 'different user already authenticated' error", kind_of(res) == "code", kind_of(res) if res[0] == "callback" else res[1].body[:300])

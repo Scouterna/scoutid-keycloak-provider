@@ -36,9 +36,9 @@ async function reset() {
 }
 
 async function fillLogin(page, member, password) {
-  await page.fill("#username", member);
-  await page.fill("#password", password);
-  await page.locator('scout-checkbox[name="rememberMe"]').click();
+  await page.fill("#username input", member);
+  await page.fill("#password input", password);
+  await page.getByText("Kom ihåg mig").click();
   await page.locator('#kc-form-login [type="submit"]').click();
 }
 
@@ -107,16 +107,19 @@ const click = (page, label) => page.getByRole("button", { name: label }).first()
   await siteDone(page);
   expect((await siteUser(page))?.startsWith("9100002"), "two websites, two different accounts in one browser");
 
-  // Logout of one account (B, the last used one is A: Keycloak asks for confirmation).
+  // Logout of one account (B). Keycloak asks first when it is not the last used account.
   await click(page, "Logga ut");
-  await page.waitForLoadState("networkidle");
+  await page.waitForSelector(".msg, input[name=confirmLogout]", { state: "attached" });
   await shot(page, "logout-one-account-confirm-or-done");
-  const confirm = page.getByRole("button", { name: /Ja|Logga ut|Yes/i });
-  if (await page.locator("#kc-logout, form[action*='logout']").count()) await confirm.first().click();
+  if (await page.locator("input[name=confirmLogout]").count()) await page.getByRole("button", { name: "Logga ut" }).click();
   await page.waitForSelector(".msg");
   await shot(page, "logout-one-account-fam-logged-out");
-  const live = Object.keys((await admin("/ui-ext/sessions") .catch(() => null)) || {});
-  void live;
+  expect(!(await admin("/users?username=9100002@scoutnet&exact=true").then((u) => admin(`/users/${u[0].id}/sessions`))).length, "logout: B's session ended");
+  await page.goto(LED);
+  await click(page, "Logga in");
+  await siteDone(page);
+  expect((await siteUser(page))?.startsWith("9100001"), "logout: A is untouched and still silently available on Ledarportalen");
+  await page.goto(FAM);
 
   // F8: Familjeportalen was bound to B, whose session is gone => chooser (D7) with only A left.
   await click(page, "Logga in");
@@ -135,7 +138,7 @@ const click = (page, label) => page.getByRole("button", { name: label }).first()
   await page.getByRole("button", { name: /Förälder A/ }).click();
   await page.waitForSelector("#username");
   await shot(page, "reconnect-password-form-prefilled");
-  expect((await page.inputValue("#username")) === "9100001", "reconnect: A's password form with the member number prefilled");
+  expect((await page.inputValue("#username input")) === "9100001", "reconnect: A's password form with the member number prefilled");
   await fillLogin(page, "9100001", "losenA");
   await siteDone(page);
   await shot(page, "reconnect-fam-logged-in-as-A-again");
@@ -147,7 +150,7 @@ const click = (page, label) => page.getByRole("button", { name: label }).first()
   await click(page, "Logga ut från alla konton");
   await page.waitForSelector("#username");
   await shot(page, "logout-all-password-form");
-  expect(!(await admin("/users?username=9100001@scoutnet")).length || true, "logout all");
+  expect(await page.locator("#username").isVisible(), "logout all: back at the password form");
   await page.goto(LED);
   await click(page, "Kolla tyst");
   await page.waitForSelector(".msg");
@@ -166,7 +169,6 @@ const click = (page, label) => page.getByRole("button", { name: label }).first()
   await click(page, "Logga in");
   await page.getByText("Fortsätt som Förälder A").waitFor();
   await shot(page, "F3-led-continue-as-single-account");
-  expect(true, "F3: 'Fortsätt som Förälder A' for the only account without binding");
   await click(page, "Fortsätt som Förälder A");
   await siteDone(page);
   await shot(page, "F3-led-logged-in-as-A");

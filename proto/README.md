@@ -12,7 +12,7 @@ proto/build-provider.sh             # provider from source with Docker -> target
 proto/build-theme.sh                # theme (../scoutid-keycloak-theme, branch proto/multi-account) with Docker -> ./keycloak-theme-for-kc-all-other-versions.jar
 docker compose up -d --build        # project name: scoutid-proto
 python3 proto/e2e_test.py           # HTTP-level checks (Python 3 stdlib only), after Keycloak and the config import are up
-node proto/browser-test.mjs         # clicks through the flows in Chromium, screenshots in proto/shots/ (see the header of the file)
+NODE_PATH=/tmp/pw/node_modules node proto/browser-test.cjs   # Chromium click-through, screenshots in proto/shots/ (setup: header of the file)
 docker compose down -v              # tear down
 ```
 
@@ -110,3 +110,24 @@ From inside compose: `http://mock-scoutnet:8080/api/ext/link/accounts`.
 - `proto/mock-scoutnet/` mock Scoutnet (Node, no dependencies)
 - `proto/demo-sites/` the two static portals behind one nginx
 - `keycloak-config/05-fake-bankid.yaml`, `06-fake-freja.yaml`, `07-fake-eid-idps.yaml`, and the two clients at the end of `04-clients.yaml`
+
+## Phase 1: how the pieces fit
+
+- Flows (`keycloak-config/02-authentication.yaml`): `scoutid-account-chooser` (ALTERNATIVE, config `scoutid.chooser.mode`
+  = `self_only` | `account_chooser`) then `scoutid-password-account` (ALTERNATIVE). Realm browser flow and
+  `ledarportalen`: self only; `familjeportalen`: account chooser.
+- `ScoutidCookieProvider` is required: without it Keycloak deletes the previous account's session on every login.
+  Every account has its own Keycloak user session; the signed `SCOUTID_DEVICE` cookie lists them
+  (`DeviceCookieData`: accounts with their `AuthMethod`, and website bindings clientId -> session).
+- Pages are the theme's (`account-chooser.ftl`, and `login.ftl` with `addAccountBackUrl`). The provider sets these
+  FreeMarker attributes, which reach `kcContext` (contract: `src/login/multiAccount.ts` in the theme):
+  `serviceName`, `mode` (`self`|`chooser`), `singleAccount`, `canAddChild` (always false in Phase 1),
+  `accounts[]` = `key`, `displayName`, `memberNo`, `primaryGroup`, `badge` (`loggedIn`|`eid`|`guardian`), `eligible`,
+  `ineligibleReason` (`notAvailableHere`), `needsReconnect`. The chooser form posts `selectedAccount=<key>` or
+  `action=add|logoutAll` (`addChild` is ignored until Phase 2).
+- A dead stored Scoutnet token (`needsReconnect`) is detected when the chooser renders (throttled by the config's
+  `scoutnet.fetch.interval.minutes`, 0 in the prototype); selecting such an account opens its password form with the
+  member number prefilled and a back link; the password login reuses that account's session.
+- Extension points for e-ID people and guardian sessions: `AccountEligibility` (method filter per mode), `AuthMethod`
+  (`BANKID_SELF`, `BANKID_GUARDIAN` are already in the cookie format and `badge()`), `DeviceCookieData.addAccount`,
+  `canAddChild` and the `addChild` action in `AccountChooserAuthenticator`.
