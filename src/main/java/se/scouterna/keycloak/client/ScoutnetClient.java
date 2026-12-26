@@ -6,6 +6,7 @@ import org.jboss.logging.Logger;
 import se.scouterna.keycloak.client.dto.AuthResult;
 import se.scouterna.keycloak.client.dto.AuthResponse;
 import se.scouterna.keycloak.client.dto.ErrorResponse;
+import se.scouterna.keycloak.client.dto.LinkedAccount;
 import se.scouterna.keycloak.client.dto.Profile;
 import se.scouterna.keycloak.client.dto.Roles;
 
@@ -15,6 +16,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class ScoutnetClient {
@@ -25,6 +27,7 @@ public class ScoutnetClient {
     private static final String REFRESH_TOKEN_URL = SCOUTNET_BASE_URL + "/api/refresh_token";
     private static final String PROFILE_URL = SCOUTNET_BASE_URL + "/api/get/profile";
     private static final String ROLES_URL = SCOUTNET_BASE_URL + "/api/get/user_roles";
+    private static final String LINK_ACCOUNTS_URL = SCOUTNET_BASE_URL + "/api/ext/link/accounts";
     
     // Shared HttpClient (HTTP/2 with multiplexing)
     private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newBuilder()
@@ -262,6 +265,35 @@ public class ScoutnetClient {
             return null;
         } catch (Exception e) {
             log.errorf("[%s] Unexpected error during Scoutnet token refresh: %s", correlationId, e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /**
+     * Asks Scoutnet's planned link endpoint which member accounts a personnummer is approved for (D14).
+     * The caller must only pass a personnummer taken from an e-ID assertion of the current login.
+     *
+     * @return the accounts, or null if the endpoint is unavailable (not there yet, or an error): keep the cached links.
+     */
+    public List<LinkedAccount> linkAccounts(String serviceToken, String personnummer, String correlationId) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(LINK_ACCOUNTS_URL))
+                .header("Authorization", "Bearer " + serviceToken)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.ofString(SHARED_OBJECT_MAPPER.writeValueAsString(Map.of("personnummer", personnummer))))
+                .build();
+            HttpResponse<String> response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                log.debugf("[%s] Scoutnet link endpoint answered %d", correlationId, response.statusCode());
+                return null;
+            }
+            return SHARED_OBJECT_MAPPER.readValue(response.body(),
+                SHARED_OBJECT_MAPPER.getTypeFactory().constructCollectionType(List.class, LinkedAccount.class));
+        } catch (Exception e) {
+            log.warnf("[%s] Scoutnet link endpoint failed: %s", correlationId, e.getClass().getSimpleName());
             return null;
         }
     }
