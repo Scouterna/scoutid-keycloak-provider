@@ -39,6 +39,11 @@
 | D25 | Phases 1 and 2 need **no Scoutnet changes**. Until the Scoutnet endpoint exists, a self link is proven by one Scoutnet login with the username fixed to the e-ID-verified personnummer. Every other link is a guardian link. |
 | D26 | Scoutnet confirmed: a personnummer login only ever returns the member's own account, never a child's. |
 | D27 | *(Proposed)* "Connect yourself" and "connect your child" are separate actions, never one form that guesses. "Connect yourself" is offered once, right after the first e-ID login. |
+| D28 | Prototype UX defaults: children's badge "Ditt barn"; "Lägg till barn" only shown when an e-ID person is logged in; "Ta bort" asks for confirmation; reconnect cards hide the badge. |
+| D29 | The age rule is withheld for now (likely replaced by more complex logic later). The prototype has no age threshold. |
+| D30 | Spike result accepted for the prototype: a replacement `CookieProvider` hides Keycloak's identity cookie during our login steps, because `AuthenticationManager.redirectAfterSuccessfulFlow` otherwise removes the previous session regardless of user. Production acceptability decided after the prototype. |
+| D31 | *(Proposed)* A ScoutID password login can act as the person, as an alternative to e-ID. (a) Password login to a member account with a self link resolves to that person and offers its guardian links. (b) A password login with a personnummer username proves that personnummer at Scoutnet-password strength, and can create or find the person user. Each person session records its assurance (`eid` / `scoutnet-password`); policy decides which links each assurance unlocks. |
+| D32 | First case study for a multi-account service: the Joomla plugin `byhq-ab/joomla-hq-oidc`. |
 
 ## Goal
 
