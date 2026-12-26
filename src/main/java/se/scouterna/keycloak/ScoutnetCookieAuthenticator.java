@@ -60,9 +60,30 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
 
         String correlationId = UUID.randomUUID().toString().substring(0, 8);
         boolean isRememberMe = authResult.session().isRememberMe();
-        log.debugf("[%s] SSO cookie valid for user: %s (rememberMe=%s)", correlationId, user.getUsername(), isRememberMe);
+        if (!refreshProfileIfNeeded(context, user, isRememberMe, correlationId)) {
+            context.attempted();
+            return;
+        }
 
-        // Migrate legacy username format scoutnet|<no> → <no>@scoutnet
+        context.setUser(user);
+        context.attachUserSession(authResult.session());
+        log.debugf("[%s] Cookie-based re-auth successful for user: %s (rememberMe=%s)", correlationId, user.getUsername(), isRememberMe);
+        context.success();
+    }
+
+    /**
+     * Throttled Scoutnet profile re-fetch for a user whose Keycloak session is being reused.
+     * Shared with the multi-account chooser authenticator, which attaches sessions chosen from
+     * the device cookie instead of the one in KEYCLOAK_IDENTITY.
+     *
+     * @return true if the user may be (re)used: data is fresh enough or was refreshed.
+     *         false if a fetch was needed but the stored token is missing/invalid and could not be
+     *         refreshed; the caller decides what to do (fall through to password login).
+     */
+    public boolean refreshProfileIfNeeded(AuthenticationFlowContext context, UserModel user, boolean isRememberMe, String correlationId) {
+        log.debugf("[%s] SSO session valid for user: %s (rememberMe=%s)", correlationId, user.getUsername(), isRememberMe);
+
+        // Migrate legacy username format scoutnet|<no> -> <no>@scoutnet
         String currentUsername = user.getUsername();
         if (needsUsernameMigration(currentUsername)) {
             String newUsername = migrateUsername(currentUsername);
@@ -70,7 +91,7 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
             user.setUsername(newUsername);
         }
 
-        // Step 2: Check if fetch is needed based on throttle interval
+        // Check if fetch is needed based on throttle interval
         int fetchIntervalMinutes = getFetchIntervalMinutes(context);
         String lastFetchStr = user.getFirstAttribute(LAST_FETCH_ATTRIBUTE);
         if (!isFetchNeeded(lastFetchStr, fetchIntervalMinutes)) {
@@ -80,10 +101,7 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
                 log.debugf("[%s] Scoutnet fetch skipped for user: %s (last fetch %ds ago, interval %dm, rememberMe=%s)",
                     correlationId, user.getUsername(), elapsedSec, fetchIntervalMinutes, isRememberMe);
             }
-            context.setUser(user);
-            context.attachUserSession(authResult.session());
-            context.success();
-            return;
+            return true;
         }
 
         if (log.isDebugEnabled()) {
@@ -100,15 +118,14 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
             }
         }
 
-        // Step 3: Retrieve stored persistent token
+        // Retrieve stored persistent token
         String token = ScoutnetTokenCredentialProvider.getToken(user);
         if (token == null) {
             log.debugf("[%s] No stored Scoutnet token for user: %s, falling through to password auth", correlationId, user.getUsername());
-            context.attempted();
-            return;
+            return false;
         }
 
-        // Step 4: Fetch fresh profile with stored token
+        // Fetch fresh profile with stored token
         ScoutnetProfileSync.FetchResult fetchResult = profileSync.fetchProfileAndRoles(token, correlationId);
 
         if (fetchResult == null) {
@@ -126,19 +143,14 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
 
             if (fetchResult == null) {
                 log.infof("[%s] Token invalid and refresh failed for user: %s, falling through to password auth", correlationId, user.getUsername());
-                context.attempted();
-                return;
+                return false;
             }
         }
 
-        // Step 5: Sync profile data (skips if hash unchanged) and update fetch timestamp
+        // Sync profile data (skips if hash unchanged) and update fetch timestamp
         profileSync.syncUserProfile(context.getSession(), context.getRealm(), user, fetchResult, correlationId);
         user.setSingleAttribute(LAST_FETCH_ATTRIBUTE, String.valueOf(System.currentTimeMillis()));
-
-        context.setUser(user);
-        context.attachUserSession(authResult.session());
-        log.debugf("[%s] Cookie-based re-auth successful for user: %s (rememberMe=%s)", correlationId, user.getUsername(), isRememberMe);
-        context.success();
+        return true;
     }
 
     private int getFetchIntervalMinutes(AuthenticationFlowContext context) {

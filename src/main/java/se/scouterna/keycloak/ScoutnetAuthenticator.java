@@ -132,7 +132,16 @@ public class ScoutnetAuthenticator implements Authenticator {
         context.setUser(user);
         context.getAuthenticationSession().removeAuthNote("username");
         log.infof("[%s] Authentication successful for user: %s (rememberMe=%s)", correlationId, keycloakUsername, rememberMe);
+        onCredentialsAccepted(context, user, rememberMe);
         context.success();
+    }
+
+    /**
+     * Hook called after Scoutnet accepted the credentials and the user is set on the context,
+     * just before {@code context.success()}. Subclasses (multi-account login) use it to attach
+     * a dedicated user session. Default: nothing, Keycloak creates/reuses the session itself.
+     */
+    protected void onCredentialsAccepted(AuthenticationFlowContext context, UserModel user, boolean rememberMe) {
     }
 
     private void failAuthentication(AuthenticationFlowContext context, String logUsername, String messageKey, String correlationId) {
