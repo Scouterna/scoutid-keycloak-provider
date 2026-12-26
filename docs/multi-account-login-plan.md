@@ -46,6 +46,8 @@
 | D32 | First case study for a multi-account service: the Joomla plugin `byhq-ab/joomla-hq-oidc`. |
 | D33 | *(Proposed, prototype default)* `scoutid_relation` is always present for every client (`self` included), from a default scope, so a missing claim never silently means "probably self". |
 | D34 | Services must match users on `sub`, never on email (parents and children may share an email) or username. Goes in the service guide. |
+| D35 | Like Google: an account whose session has expired stays in the chooser, greyed out with its name, and selecting it opens the password login with the member number prefilled. Explicit "logga ut från alla konton" and "ta bort från den här enheten" remove it. The device cookie stores only the user id for such entries; the name is looked up server-side. |
+| D36 | *(Proposed)* Services can require an authentication level via OIDC `acr_values` / Keycloak's per-client "Minimum ACR value". The chooser shows sessions below the required level greyed out with a step-up action (e.g. "Logga in med BankID"). See scoutid-keycloak `docs/authentication-levels.md`. |
 
 ### Changes after review (prototype)
 
@@ -365,8 +367,6 @@ identity provider in Keycloak.
 - Who can see and revoke guardian links (parent, child, group admin), and whether the
   child is notified.
 - Abuse limits for manual linking in Phase 2 (expiry, notification, a cap on links).
-- Show signed-out accounts on the device, as Google does? This is a privacy question on
-  shared computers. Proposed: no, at first.
 - Whether a combined "drop this website's binding" action is ever needed (deferred).
 - Age threshold for guardian access (15, 18, per service?) and what happens above it.
 - Where linked accounts are managed (S4): in the login pages (prototype) or a separate
