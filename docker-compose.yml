@@ -12,6 +12,7 @@ services:
       KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/certs/keycloak.cert.pem
       # Prototype: talk to the mock Scoutnet. Set to https://scoutnet.se for the real one.
       SCOUTNET_BASE_URL: ${SCOUTNET_BASE_URL:-http://mock-scoutnet:8080}
+      SCOUTNET_LINK_SERVICE_TOKEN: mock-service-token   # for the invented link endpoint (D14), mock only
       # The issuer must be identical for the browser and for Keycloak itself (the fake e-ID realms are
       # OIDC providers reached through it), so Keycloak listens on the same port inside the container
       # as the one published on the host.

@@ -1,8 +1,8 @@
 # LOCAL PROTOTYPE ONLY: register the fake e-ID realms as OIDC identity providers in the master (ScoutID) realm.
 # Issuer is http://localhost:KEYCLOAK_PORT (default 8180) for both browser and the Keycloak container itself (KC_HOSTNAME in docker-compose),
 # so the same URLs work for front- and back-channel.
-# Uses the default first broker login flow for now; the person-user / first-login logic comes later.
-# Aliases: bankid, freja. The ID token of each carries `personnummer`; no IdP mapper is defined yet.
+# First and post login use the ScoutID e-ID flows (person users, 02-authentication.yaml).
+# Aliases: bankid, freja. The ID token of each carries `personnummer`; no IdP mapper is needed, the provider reads the claim.
 
 realm: master
 
@@ -13,7 +13,8 @@ identityProviders:
     enabled: true
     trustEmail: false
     storeToken: false
-    firstBrokerLoginFlowAlias: first broker login
+    firstBrokerLoginFlowAlias: "ScoutID e-ID first login"
+    postBrokerLoginFlowAlias: "ScoutID e-ID post login"
     config:
       issuer: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid
       authorizationUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid/protocol/openid-connect/auth
@@ -34,7 +35,8 @@ identityProviders:
     enabled: true
     trustEmail: false
     storeToken: false
-    firstBrokerLoginFlowAlias: first broker login
+    firstBrokerLoginFlowAlias: "ScoutID e-ID first login"
+    postBrokerLoginFlowAlias: "ScoutID e-ID post login"
     config:
       issuer: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja
       authorizationUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja/protocol/openid-connect/auth

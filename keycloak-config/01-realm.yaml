@@ -10,6 +10,13 @@ accessTokenLifespan: 300          # 5 minutes
 ssoSessionIdleTimeout: 2592000    # 30 days
 ssoSessionMaxLifespan: 2592000    # 30 days
 
+# Audit events of the multi-account login (docs/multi-account-login-plan.md, "Audit"): type CUSTOM_REQUIRED_ACTION with the
+# detail scoutid_event. 90 days.
+eventsEnabled: true
+eventsExpiration: 7776000
+eventsListeners:
+  - jboss-logging
+
 # Theme
 loginTheme: scoutid
 adminTheme: keycloak.v2

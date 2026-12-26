@@ -97,14 +97,15 @@ function userRoles(p) {
 
 // ---- INVENTED future link endpoint (does not exist in real Scoutnet) --------------------
 // POST /api/ext/link/accounts   Authorization: Bearer <service token>   {"personnummer":"..."}
-// -> [{member_no, relation: "self"|"guardian"}]
+// -> [{member_no, relation: "self"|"guardian", first_name, last_name, email}]  (name and email: enough to create the member in ScoutID)
 function links(pnr) {
   const digits = String(pnr || '').replace(/-/g, '');
   const key = Object.keys(P).find((k) => P[k].pnr === digits || P[k].pnr.slice(2) === digits);
   if (!key) return [];
+  const entry = (k, relation) => ({ member_no: P[k].memberNo, relation, first_name: P[k].first, last_name: P[k].last, email: P[k].email });
   const out = [];
-  if (P[key].member) out.push({ member_no: P[key].memberNo, relation: 'self' });
-  for (const c of GUARDIANS[key] || []) if (P[c].member) out.push({ member_no: P[c].memberNo, relation: 'guardian' });
+  if (P[key].member) out.push(entry(key, 'self'));
+  for (const c of GUARDIANS[key] || []) if (P[c].member) out.push(entry(c, 'guardian'));
   return out;
 }
 

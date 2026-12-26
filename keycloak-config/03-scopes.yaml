@@ -173,6 +173,24 @@ clientScopes:
           userinfo.token.claim: "true"
           introspection.token.claim: "true"
 
+  # Token contract for services (D21, D33): scoutid_relation (self|guardian) in every token, act.sub in guardian tokens.
+  # Default scope of every client that logs users in.
+  - name: scoutid-delegation
+    description: "scoutid_relation, and act for guardian sessions"
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "false"
+      display.on.consent.screen: "false"
+    protocolMappers:
+      - name: scoutid delegation
+        protocol: openid-connect
+        protocolMapper: scoutid-delegation-mapper
+        config:
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+          introspection.token.claim: "true"
+
   # Custom scope for organisational membership data
   - name: scoutnet-memberships
     description: "Scout group memberships, roles, and organisational data"

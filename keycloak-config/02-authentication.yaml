@@ -55,6 +55,32 @@ authenticationFlows:
         requirement: ALTERNATIVE
         priority: 20
 
+  # e-ID login (docs/multi-account-login-plan.md, "Person users"). Used by the bankid and freja identity providers.
+  # First login: find or create the person user of the verified personnummer. Post login: open the person session and
+  # restart the browser flow so the account chooser offers the person's linked accounts.
+  - alias: "ScoutID e-ID first login"
+    description: "Find or create the person user of the e-ID's personnummer"
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticatorFlow: false
+        authenticator: scoutid-eid-person
+        requirement: REQUIRED
+        priority: 10
+
+  - alias: "ScoutID e-ID post login"
+    description: "Person session, link sync and connect yourself after every e-ID login"
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticatorFlow: false
+        authenticator: scoutid-eid-login
+        requirement: REQUIRED
+        priority: 10
+        authenticatorConfig: scoutid-eid-login
+
   # Integration test support only — not bound to any production client.
   # Enables ROPC (direct grant) so KeycloakClaimsIT can obtain tokens without a browser.
   - alias: "ScoutID direct grant"
@@ -69,6 +95,10 @@ authenticationFlows:
         priority: 10
 
 authenticatorConfig:
+  - alias: scoutid-eid-login
+    config:
+      # Ask the (mock) Scoutnet link endpoint at every e-ID login. It answers 404 while its toggle is off: the cached links stay.
+      scoutid.links.scoutnet: "true"
   - alias: scoutid-cookie-config
     config:
       scoutnet.fetch.interval.minutes: "60"
