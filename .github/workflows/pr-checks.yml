@@ -1,0 +1,32 @@
+name: PR Checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: maven
+
+      # Integration tests (*IT) need real Scoutnet credentials and a running Keycloak
+      - name: Build and unit tests
+        run: ./mvnw --batch-mode verify -DskipITs
+
+      - name: Upload provider jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-jar
+          path: target/*.jar
+          if-no-files-found: error
