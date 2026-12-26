@@ -1,0 +1,84 @@
+# LOCAL PROTOTYPE ONLY: fake e-ID provider (Fake Freja eID). Not a real BankID/Freja.
+# Users carry a `personnummer` claim in the ID token; `sub` is Keycloak's opaque user id (NOT the personnummer).
+# Password of every user = its username. Registered as OIDC identity provider alias in 07-fake-eid-idps.yaml.
+
+realm: fake-freja
+enabled: true
+displayName: "Fake Freja eID"
+registrationAllowed: false
+loginWithEmailAllowed: true
+sslRequired: none
+
+attributes:
+  userProfileEnabled: "true"
+
+userProfile:
+  attributes:
+    - name: username
+      permissions: {view: [admin, user], edit: [admin]}
+    - name: email
+      permissions: {view: [admin, user], edit: [admin]}
+    - name: firstName
+      permissions: {view: [admin, user], edit: [admin]}
+    - name: lastName
+      permissions: {view: [admin, user], edit: [admin]}
+    - name: personnummer
+      displayName: Personnummer
+      permissions: {view: [admin, user], edit: [admin]}
+
+clientScopes:
+  - name: personnummer
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "true"
+    protocolMappers:
+      - name: personnummer
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        config:
+          user.attribute: personnummer
+          claim.name: personnummer
+          jsonType.label: String
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+
+clients:
+  - clientId: scoutid
+    name: ScoutID broker
+    enabled: true
+    publicClient: false
+    secret: scoutid-secret
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: true   # handy for curl checks
+    redirectUris:
+      - "http://localhost:8080/realms/master/broker/freja/endpoint"
+      - "http://localhost:8080/realms/master/broker/freja/endpoint/*"
+    defaultClientScopes: [profile, email, personnummer]
+
+users:
+  - username: forelder-a
+    enabled: true
+    emailVerified: true
+    firstName: Förälder
+    lastName: A
+    email: forelder-a@fake-freja.example.test
+    attributes:
+      personnummer: ["190001010001"]
+    credentials:
+      - type: password
+        value: "forelder-a"
+        temporary: false
+
+  - username: forelder-c
+    enabled: true
+    emailVerified: true
+    firstName: Förälder
+    lastName: C
+    email: forelder-c@fake-freja.example.test
+    attributes:
+      personnummer: ["190001030003"]
+    credentials:
+      - type: password
+        value: "forelder-c"
+        temporary: false

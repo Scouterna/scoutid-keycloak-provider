@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="sv"><head><meta charset="utf-8"><title>Mock Scoutnet</title>
+<style>
+body{font:15px system-ui,sans-serif;margin:2rem;max-width:1100px}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:.35rem .5rem;text-align:left;vertical-align:top}
+th{background:#eee}button{margin:1px;cursor:pointer}code{background:#f3f3f3;padding:0 3px}
+.no{color:#b00}.yes{color:#080}
+</style></head><body>
+<h1>Mock Scoutnet</h1>
+<p>Fake data only. Personnummer are invalid (1900, wrong check digit). Changes are in memory; "Återställ" restores the fixtures.</p>
+<p>Länk-endpoint (<b>påhittad</b>, <code>POST /api/ext/link/accounts</code>): <b id="le"></b>
+<button onclick="post('/admin/link-endpoint',{enabled:true})">Slå på</button>
+<button onclick="post('/admin/link-endpoint',{enabled:false})">Slå av</button>
+<button onclick="post('/admin/reset')">Återställ allt</button></p>
+<table id="t"></table>
+<script>
+async function post(p,b){await fetch(p,{method:'POST',body:JSON.stringify(b||{})});load()}
+async function dob(k){const d=prompt('Nytt födelsedatum (ÅÅÅÅ-MM-DD)');if(d)post('/admin/set-dob/'+k,{dob:d})}
+async function load(){
+ const s=await (await fetch('/admin/state')).json();
+ le.textContent=s.linkEndpointEnabled?'PÅ':'av';
+ t.innerHTML='<tr><th>Person</th><th>Medlem</th><th>Medlemsnr</th><th>Personnummer</th><th>E-post</th><th>Lösenord</th><th>Född</th><th>Kår</th><th>Vårdnadshavare för</th><th>Persistenta tokens</th><th>Åtgärder</th></tr>'+
+ s.people.map(p=>`<tr><td>${p.name}<br><small>${p.key}</small></td><td class="${p.member?'yes':'no'}">${p.member?'ja':'nej'}</td><td>${p.memberNo}</td><td>${p.pnr}</td><td>${p.email}</td><td><code>${p.password}</code></td><td>${p.dob}</td><td>${p.group}</td><td>${p.guardianOf.join(', ')}</td><td>${p.persistentTokens}</td><td>`+
+ (p.member?'':`<button onclick="post('/admin/make-member/${p.key}')">Gör till medlem</button>`)+
+ `<button onclick="post('/admin/revoke-tokens/${p.key}')">Återkalla tokens</button><button onclick="dob('${p.key}')">Ändra födelsedatum</button></td></tr>`).join('');
+}
+load();setInterval(load,5000);
+</script></body></html>
