@@ -31,7 +31,6 @@ import java.util.UUID;
 public class ScoutnetCookieAuthenticator implements Authenticator {
 
     private static final Logger log = Logger.getLogger(ScoutnetCookieAuthenticator.class);
-    private static final String LAST_FETCH_ATTRIBUTE = "scoutnet_last_fetch";
 
     private final ScoutnetClient scoutnetClient;
     private final ScoutnetProfileSync profileSync;
@@ -72,7 +71,7 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
 
         // Step 2: Check if fetch is needed based on throttle interval
         int fetchIntervalMinutes = getFetchIntervalMinutes(context);
-        String lastFetchStr = user.getFirstAttribute(LAST_FETCH_ATTRIBUTE);
+        String lastFetchStr = user.getFirstAttribute(ScoutnetProfileSync.LAST_FETCH_ATTRIBUTE);
         if (!isFetchNeeded(lastFetchStr, fetchIntervalMinutes)) {
             if (log.isDebugEnabled()) {
                 long lastFetch = Long.parseLong(lastFetchStr);
@@ -133,7 +132,7 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
 
         // Step 5: Sync profile data (skips if hash unchanged) and update fetch timestamp
         profileSync.syncUserProfile(context.getSession(), context.getRealm(), user, fetchResult, correlationId);
-        user.setSingleAttribute(LAST_FETCH_ATTRIBUTE, String.valueOf(System.currentTimeMillis()));
+        ScoutnetProfileSync.recordFetch(user);
 
         context.setUser(user);
         context.attachUserSession(authResult.session());

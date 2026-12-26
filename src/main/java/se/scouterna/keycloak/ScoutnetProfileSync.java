@@ -32,6 +32,7 @@ public class ScoutnetProfileSync {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
         .configure(DeserializationFeature.ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT, true);
     private static final String PROVIDER_VERSION = getProviderVersion();
+    static final String LAST_FETCH_ATTRIBUTE = "scoutnet_last_fetch";
     private static final List<String> TRACKED_ATTRIBUTES = Arrays.asList("domain");
     // Keycloak's default USER_ATTRIBUTE.VALUE column is VARCHAR(2048); values beyond this get truncated/rejected.
     private static final int KEYCLOAK_ATTRIBUTE_MAX_LENGTH = 2048;
@@ -61,6 +62,11 @@ public class ScoutnetProfileSync {
         public String getProfileJson() { return profileJson; }
         public Roles getRoles() { return roles; }
         public String getRolesJson() { return rolesJson; }
+    }
+
+    /** Records that the user's data was just fetched from Scoutnet (read by the cookie authenticator's throttle). */
+    static void recordFetch(UserModel user) {
+        user.setSingleAttribute(LAST_FETCH_ATTRIBUTE, String.valueOf(System.currentTimeMillis()));
     }
 
     public FetchResult fetchProfileAndRoles(String token, String correlationId) {

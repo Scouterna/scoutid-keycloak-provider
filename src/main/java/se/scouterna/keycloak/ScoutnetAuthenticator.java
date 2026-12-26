@@ -121,6 +121,7 @@ public class ScoutnetAuthenticator implements Authenticator {
 
         // Step 4: Sync profile data
         profileSync.syncUserProfile(context.getSession(), context.getRealm(), user, fetchResult, correlationId);
+        ScoutnetProfileSync.recordFetch(user);
 
         // Step 5: Store persistent token securely (only if remember-me was checked)
         if (rememberMe) {
