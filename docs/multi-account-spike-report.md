@@ -2,7 +2,7 @@
 
 Branch `proto/multi-account-spike`, Keycloak 26.8.0. Everything below was verified end to end
 by `proto/spike_test.py` (52 checks, all passing on two consecutive runs) against a real
-Keycloak container, plus 28 new unit tests (selection rules, cookie signing, eligibility).
+Keycloak container, plus 29 new unit tests (selection rules, cookie signing, eligibility).
 
 ## Verdict
 
