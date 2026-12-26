@@ -5,24 +5,12 @@
 realm: master
 
 authenticationFlows:
-  - alias: "ScoutID browser login"
-    description: "ScoutID browser login flow"
-    providerId: basic-flow
-    topLevel: true
-    builtIn: false
-    authenticationExecutions:
-      - authenticatorFlow: false
-        authenticator: scoutnet-cookie-authenticator
-        requirement: ALTERNATIVE
-        priority: 10
-        authenticatorConfig: scoutid-cookie-config
-      - authenticatorFlow: false
-        authenticator: scoutnet-authenticator
-        requirement: ALTERNATIVE
-        priority: 20
-
   # Multi-account flows (docs/multi-account-login-plan.md). Both pick an account from the ScoutID device
   # cookie and otherwise show the Scoutnet password form, which creates a separate session per account.
+  # (The old "ScoutID browser login" flow with scoutnet-cookie-authenticator is gone from this config: it trusts
+  # KEYCLOAK_IDENTITY, which the account chooser does not. The authenticator class still refuses guardian sessions
+  # for flows elsewhere that use it.) The fetch interval is the same 60 minutes as in production: the chooser asks
+  # Scoutnet for an account at most once an hour; proto/e2e_test.py sets 0 where it needs a fresh check.
   - alias: "ScoutID self only"
     description: "Only accounts logged in as themselves (never a guardian session)"
     providerId: basic-flow
@@ -99,17 +87,14 @@ authenticatorConfig:
     config:
       # Ask the (mock) Scoutnet link endpoint at every e-ID login. It answers 404 while its toggle is off: the cached links stay.
       scoutid.links.scoutnet: "true"
-  - alias: scoutid-cookie-config
-    config:
-      scoutnet.fetch.interval.minutes: "60"
   - alias: scoutid-self-only
     config:
       scoutid.chooser.mode: self_only
-      scoutnet.fetch.interval.minutes: "0"
+      scoutnet.fetch.interval.minutes: "60"
   - alias: scoutid-account-chooser
     config:
       scoutid.chooser.mode: account_chooser
-      scoutnet.fetch.interval.minutes: "0"
+      scoutnet.fetch.interval.minutes: "60"
 
 # Self only is the realm default: the account console and every client without a flow override get it.
 browserFlow: "ScoutID self only"

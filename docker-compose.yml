@@ -65,7 +65,7 @@ services:
       LINK_ENDPOINT_ENABLED: "false"        # the invented future link endpoint; also toggleable at runtime
       LINK_SERVICE_TOKEN: mock-service-token
     ports:
-      - "8091:8080"
+      - "127.0.0.1:8091:8080"   # unauthenticated admin endpoints: this machine only
 
   demo-sites:
     image: nginx:alpine
