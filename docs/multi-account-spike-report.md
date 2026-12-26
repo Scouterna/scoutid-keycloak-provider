@@ -187,9 +187,9 @@ Keycloakify note: custom page ids need handling in the theme and extra attribute
 1. The `ScoutidCookieProvider` workaround is mandatory; without it the second login deletes the first account's session.
    Keep `ScoutidCookieProviderFactory` registered (`META-INF/services/org.keycloak.cookie.CookieProviderFactory`).
 2. Always use `scoutid-password-account` (not `scoutnet-authenticator`) after the chooser in multi-account flows.
-3. Do not mix: a client on the old "ScoutID browser login" flow (cookie authenticator) still deletes sessions via the
-   same Keycloak code path only if the cookie provider note is set, so it is safe, but it will follow `KEYCLOAK_IDENTITY`.
-   The realm browser flow (used by the account console) should be the self-only flow.
+3. The old "ScoutID browser login" flow (cookie authenticator) was removed from the config after review: it follows
+   `KEYCLOAK_IDENTITY`. Guardian sessions get no identity cookies, and the authenticator refuses them anyway. The realm
+   browser flow (used by the account console) is the self-only flow.
 4. Bindings are written on every successful chooser/password login for that client; `prompt=select_account` plus choosing
    updates them. `login_hint` (username, member number, `<no>@scoutnet`, or email) overrides the binding and, with
    `select_account`, only preselects.

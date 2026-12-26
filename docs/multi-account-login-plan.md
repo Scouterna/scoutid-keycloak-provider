@@ -47,6 +47,20 @@
 | D33 | *(Proposed, prototype default)* `scoutid_relation` is always present for every client (`self` included), from a default scope, so a missing claim never silently means "probably self". |
 | D34 | Services must match users on `sub`, never on email (parents and children may share an email) or username. Goes in the service guide. |
 
+### Changes after review (prototype)
+
+| # | Decision |
+|---|---|
+| R1 | The device cookie is a browser-session cookie (no Max-Age) unless a listed session was opened with remember-me; then its Max-Age is the remember-me session lifespan. It never outlives the sessions it lists. It is capped (20 bindings, 3500 bytes encoded): the oldest account is dropped and its session ended. |
+| R2 | A linked (guardian) session lives only as long as its person session and its link. Ended at once on: unlink, Scoutnet link sync removing or changing a link, person logout, "Logga ut alla". Keycloak has no per-session idle timeout, so the protocol mapper also refuses to issue tokens (refresh included: `invalid_grant`) for a linked session whose person session is gone or whose link no longer exists. Introspecting such a session errors instead of answering `active:false`. A password-assured person session ends with its password login at the next chooser use only (the mapper does not check the basis session). |
+| R3 | The legacy "ScoutID browser login" flow is removed from the config (the authenticator class remains, refuses guardian sessions). Guardian sessions never get `KEYCLOAK_IDENTITY` / `KEYCLOAK_SESSION`, so no flow that trusts those cookies (the admin console's built-in `browser` flow) can pick them up. Logout with `id_token_hint` ends the guardian session. |
+| R4 | A client without the default scope `scoutid-delegation` is treated as "self only" by the chooser flow (warn in the log): no guardian session can be opened for it, forged selections included. |
+| R5 | D31 policy in one place (`LinkPolicy` javadoc): every assurance may use existing links, only `eid` may create a guardian link. Badges say what really happened: guardian = "Ditt barn", `eid` only for a self session of an e-ID person, otherwise "Inloggad". |
+| R6 | Fetch interval 60 minutes in the prototype config (same as production). The chooser page never asks Scoutnet; a failed attach (token rejected) sets a `scoutid_reconnect` note on the session, which the chooser shows as "reconnect". Timeout/5xx keeps the session (no reconnect). A login counts as a fetch. |
+| R7 | Standard logout (RP-initiated, id_token_hint) ends one session (D8 stands); "Logga ut alla" is the only way to end everything. |
+| R8 | Unknown Scoutnet `relation` values are ignored (warn), never mapped to guardian. The HMAC key is created at startup and on realm creation, with a key id (`<kid>.<base64>`; the cookie's MAC is `<kid>.<hex>`). `findBySelfMember` checks the self link, not just the username. |
+| R9 | Known limits: a child linked as guardian of its own holder is not detected (needs the clear personnummer, never kept; the later self link replaces it); `findOrCreate` of a person can race in two transactions (documented). |
+
 ## Goal
 
 A login experience similar to Google's multi-account sign-in:
@@ -172,13 +186,13 @@ cookie. Instead of changing that model:
   unchanged.
 - A new signed, HttpOnly **ScoutID device cookie** (per realm) holds:
   - the **account list**: the session IDs present in this browser, and how each one
-    was authenticated (password / bankid-self / bankid-guardian);
+    was authenticated (password / link-self / link-guardian / person; the name says which link a session came through, not how the person proved who they are: that is the person session's assurance);
   - the **website bindings**: a map from client ID to session ID, meaning "this website
     uses this account in this browser".
 - The chooser authenticator validates the chosen session from the list and attaches it
   with `context.attachUserSession(...)`, as `ScoutnetCookieAuthenticator` already does.
 - A session opened through a guardian link carries session notes
-  (`delegated_by=<parent user id>`, `auth_method=bankid-guardian`). A mapper turns them
+  (`delegated_by=<parent user id>`, `auth_method=link-guardian`). A mapper turns them
   into an `act` claim ([RFC 8693 §4.1](https://www.rfc-editor.org/rfc/rfc8693#section-4.1)),
   so services can see that a parent is acting.
 
