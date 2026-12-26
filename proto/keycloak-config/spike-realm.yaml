@@ -1,0 +1,92 @@
+# Throwaway realm for the multi-account spike. Not for production.
+realm: spike
+enabled: true
+sslRequired: none
+rememberMe: true
+registrationAllowed: false
+loginWithEmailAllowed: false
+duplicateEmailsAllowed: true
+internationalizationEnabled: true
+supportedLocales: [sv, en]
+defaultLocale: sv
+ssoSessionIdleTimeout: 2592000
+ssoSessionMaxLifespan: 2592000
+accessTokenLifespan: 300
+
+userProfile:
+  unmanagedAttributePolicy: ENABLED
+
+browserFlow: "ScoutID self only"
+
+authenticationFlows:
+  - alias: "ScoutID self only"
+    description: "Chooser (self only) then Scoutnet password as a new device account"
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: scoutid-account-chooser
+        requirement: ALTERNATIVE
+        priority: 10
+        authenticatorConfig: scoutid-self-only
+      - authenticator: scoutid-password-account
+        requirement: ALTERNATIVE
+        priority: 20
+  - alias: "ScoutID account chooser"
+    description: "Chooser (all accounts) then Scoutnet password as a new device account"
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: scoutid-account-chooser
+        requirement: ALTERNATIVE
+        priority: 10
+        authenticatorConfig: scoutid-account-chooser
+      - authenticator: scoutid-password-account
+        requirement: ALTERNATIVE
+        priority: 20
+
+authenticatorConfig:
+  - alias: scoutid-self-only
+    config:
+      scoutid.chooser.mode: self_only
+      scoutnet.fetch.interval.minutes: "0"
+  - alias: scoutid-account-chooser
+    config:
+      scoutid.chooser.mode: account_chooser
+      scoutnet.fetch.interval.minutes: "0"
+
+clients:
+  - clientId: site-self
+    name: Ledarportalen (self only)
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    redirectUris: ["http://localhost:19000/*"]
+    webOrigins: ["+"]
+    attributes:
+      post.logout.redirect.uris: "http://localhost:19000/*"
+    authenticationFlowBindingOverrides:
+      browser: "ScoutID self only"
+  - clientId: site-chooser
+    name: Familjeportalen (account chooser)
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    redirectUris: ["http://localhost:19000/*"]
+    webOrigins: ["+"]
+    attributes:
+      post.logout.redirect.uris: "http://localhost:19000/*"
+    authenticationFlowBindingOverrides:
+      browser: "ScoutID account chooser"
+  - clientId: site-chooser2
+    name: Andra familjetjänsten (account chooser)
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    redirectUris: ["http://localhost:19000/*"]
+    webOrigins: ["+"]
+    attributes:
+      post.logout.redirect.uris: "http://localhost:19000/*"
+    authenticationFlowBindingOverrides:
+      browser: "ScoutID account chooser"
