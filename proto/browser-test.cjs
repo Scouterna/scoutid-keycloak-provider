@@ -1,4 +1,5 @@
-// Clicks through the Phase 1 flows (F1-F5, F8, F9, reconnect, logout) in Chromium against the running
+// Clicks through the Phase 1 flows (F1-F5, F8, F9, reconnect, logout) and the Phase 2 flows (e-ID login, F6, F7, F10,
+// F11, found page, D31, linked sessions ending with the person session) in Chromium against the running
 // prototype environment and saves a screenshot per step.
 //
 //   npm i --prefix /tmp/pw playwright && npx --prefix /tmp/pw playwright install chromium
@@ -30,9 +31,27 @@ async function admin(pathAndQuery, method = "GET") {
 }
 const mock = (p) => fetch(`http://localhost:8091${p}`, { method: "POST", body: "{}" });
 
+async function deleteUsers(suffix) {
+  for (const u of await admin(`/users?search=*${suffix}&max=200`)) if (u.username.endsWith(suffix)) await admin(`/users/${u.id}`, "DELETE");
+}
+
+// Every scenario starts without sessions, person and member users, audit events, with the link endpoint off.
 async function reset() {
   await admin("/logout-all", "POST");
+  await deleteUsers("@eid");
+  await deleteUsers("@scoutnet");
+  await admin("/events", "DELETE");
   await mock("/admin/reset");
+  await linkEndpoint(false);
+}
+const linkEndpoint = (enabled) => fetch("http://localhost:8091/admin/link-endpoint", { method: "POST", body: JSON.stringify({ enabled }) });
+
+// Logs in with a fake e-ID ("BankID" or "Freja eID") on the ScoutID login page the page is showing.
+async function eidLogin(page, button, username) {
+  await page.getByText(`Logga in med ${button}`).click();
+  await page.fill("#username", username);
+  await page.fill("#password", username);
+  await page.click("#kc-login");
 }
 
 async function fillLogin(page, member, password) {
@@ -148,9 +167,9 @@ const click = (page, label) => page.getByRole("button", { name: label }).first()
   await click(page, "Byt konto");
   await page.getByText("Välj konto för").waitFor();
   await click(page, "Logga ut från alla konton");
-  await page.waitForSelector("#username");
-  await shot(page, "logout-all-password-form");
-  expect(await page.locator("#username").isVisible(), "logout all: back at the password form");
+  await page.getByText("Du är utloggad", { exact: true }).waitFor();
+  await shot(page, "logout-all-signed-out");
+  expect(await page.getByText("Logga in igen").isVisible(), "logout all: the 'signed out' page");
   await page.goto(LED);
   await click(page, "Kolla tyst");
   await page.waitForSelector(".msg");
@@ -173,6 +192,165 @@ const click = (page, label) => page.getByRole("button", { name: label }).first()
   await siteDone(page);
   await shot(page, "F3-led-logged-in-as-A");
   expect((await siteUser(page))?.startsWith("9100001"), "F3: continuing gives A");
+
+  // ---- Scenario 3: e-ID login, F10 connect yourself, F11 connect a child, F6, F7 ----
+  await reset();
+  page = await newPage();
+  await page.goto(FAM);
+  await click(page, "Logga in");
+  await page.waitForSelector("#username");
+  await shot(page, "eid-login-page-with-bankid-and-freja-buttons");
+  await eidLogin(page, "BankID", "forelder-a");
+  await page.getByText("Är du själv medlem i Scouterna?").waitFor();
+  await shot(page, "F10-connect-yourself");
+  expect((await page.inputValue("#personnummer input")).startsWith("19000101-") && !(await page.content()).includes("190001010001"), "F10: masked personnummer shown, the full number never");
+  await page.fill("#password input", "fel");
+  await click(page, "Koppla mitt konto");
+  await page.getByText("Lösenordet stämde inte").waitFor();
+  await shot(page, "F10-connect-yourself-wrong-password");
+  await click(page, "Inte nu");
+  await page.getByText("Lägg till barn").waitFor();
+  await shot(page, "chooser-person-without-accounts-add-child");
+  expect(!(await text(page)).includes("Förälder A"), "'Inte nu': no member account yet, only 'Lägg till barn'");
+  await click(page, "Lägg till barn");
+  await page.getByText("Mina kopplade konton").waitFor();
+  await shot(page, "F11-linked-accounts-empty");
+  await page.fill("#childUsername input", "190001010001");
+  await page.fill("#childPassword input", "losenA");
+  await click(page, "Koppla barnets konto");
+  await page.getByText("Det här är ditt eget personnummer").waitFor();
+  await shot(page, "F11-own-personnummer-offers-self-link");
+  await click(page, "Koppla mitt konto");
+  await page.getByText("Är du själv medlem i Scouterna?").waitFor();
+  await page.fill("#password input", "losenA");
+  await click(page, "Koppla mitt konto");
+  await page.getByText("är nu kopplat").waitFor();
+  await shot(page, "F10-self-linked-from-linked-accounts");
+  await page.fill("#childUsername input", "9100005");
+  await page.fill("#childPassword input", "losenBarn1");
+  await click(page, "Koppla barnets konto");
+  await page.getByText("Barn 1 är nu kopplat").waitFor();
+  await shot(page, "F11-child-linked");
+  await page.fill("#childUsername input", "9100005");
+  await page.fill("#childPassword input", "losenBarn1");
+  await click(page, "Koppla barnets konto");
+  await page.getByText("redan kopplat").waitFor();
+  await shot(page, "F11-already-linked");
+  await page.getByText("Tillbaka").first().click();
+  await page.getByText("Välj konto för").waitFor();
+  await shot(page, "F6-chooser-with-own-account-and-child");
+  expect((await text(page)).includes("Ditt barn") && (await text(page)).includes("Via e-legitimation"), "F6: A via e-ID and Barn 1 with the guardian badge");
+  await page.getByRole("button", { name: /Barn 1/ }).click();
+  await siteDone(page);
+  await shot(page, "F6-fam-logged-in-as-child-with-act");
+  let t = await text(page);
+  expect((await siteUser(page))?.startsWith("9100005") && /"scoutid_relation": "guardian"/.test(t) && /"act":/.test(t), "F6: guardian session without a password: sub is the child, scoutid_relation=guardian, act present");
+
+  await page.goto(LED);
+  await click(page, "Byt konto");
+  await page.getByText("Välj konto för").waitFor();
+  await shot(page, "F7-led-self-only-child-greyed-out");
+  t = await text(page);
+  expect(t.includes("Inte tillgängligt här") && !t.includes("Lägg till barn"), "F7: self-only service greys out the child");
+  await page.getByRole("button", { name: /Förälder A/ }).click();
+  await siteDone(page);
+  await shot(page, "F7-led-logged-in-as-A-self");
+  t = await text(page);
+  expect((await siteUser(page))?.startsWith("9100001") && /"scoutid_relation": "self"/.test(t) && !/"act":/.test(t), "F7: Ledarportalen gets A with scoutid_relation=self and no act");
+
+  // Linked sessions end with the person: remove a link, then log out of everything.
+  await page.goto(FAM);
+  await click(page, "Byt konto");
+  await page.getByText("Välj konto för").waitFor();
+  await click(page, "Lägg till barn");
+  await page.getByText("Mina kopplade konton").waitFor();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: /Ta bort kopplingen till Barn 1/ }).click();
+  await page.getByText("Kopplingen till Barn 1 är borttagen").waitFor();
+  await shot(page, "F11-child-link-removed");
+  await page.getByText("Tillbaka").first().click();
+  await page.getByText("Välj konto för").waitFor();
+  expect(!(await text(page)).includes("Barn 1"), "removed link: the child is no longer offered");
+  expect(!(await admin("/users?username=9100005@scoutnet&exact=true").then((u) => admin(`/users/${u[0].id}/sessions`))).length, "removed link: the child's guardian session ended");
+  await click(page, "Logga ut från alla konton");
+  await page.getByText("Du är utloggad", { exact: true }).waitFor();
+  await shot(page, "logout-all-after-eid");
+
+  // ---- Scenario 4: Scoutnet link endpoint on => found page (F6), Förälder C "not a member", two e-IDs, person logout ----
+  await reset();
+  await linkEndpoint(true);
+  page = await newPage();
+  await page.goto(FAM);
+  await click(page, "Logga in");
+  await page.waitForSelector("#username");
+  await eidLogin(page, "BankID", "forelder-a");
+  await page.getByText("Vi hittade de här kontona kopplade till dig").waitFor();
+  await shot(page, "found-page-links-from-scoutnet");
+  t = await text(page);
+  expect(t.includes("Barn 1") && t.includes("Barn 2") && t.includes("Förälder A"), "link endpoint on: found page lists the self link and both children");
+  await click(page, "Fortsätt");
+  await page.getByText("Välj konto för").waitFor();
+  await shot(page, "F6-chooser-a-and-two-children");
+  expect((await page.getByRole("button", { name: /Barn/ }).count()) === 2, "F6: two children offered next to A");
+  await page.getByRole("button", { name: /Barn 2/ }).click();
+  await siteDone(page);
+  expect((await siteUser(page))?.startsWith("9100006"), "F6: Barn 2 chosen from the Scoutnet link");
+  await page.goto(FAM);
+  await click(page, "Byt konto");
+  await page.getByText("Välj konto för").waitFor();
+  await shot(page, "chooser-with-live-guardian-session");
+  // The person session ends (admin logout): the child session does not survive it.
+  const person = (await admin("/users?search=*%40eid&max=10")).find((u) => u.username.endsWith("@eid"));
+  for (const sess of await admin(`/users/${person.id}/sessions`)) await admin(`/sessions/${sess.id}`, "DELETE");
+  await page.reload();
+  await page.waitForSelector("#username");
+  await shot(page, "person-session-ended-children-gone");
+  expect(!(await admin("/users?username=9100006@scoutnet&exact=true").then((u) => admin(`/users/${u[0].id}/sessions`))).length, "person session ended: the guardian session ended with it");
+
+  await linkEndpoint(false);
+  page = await newPage();
+  await page.goto(FAM);
+  await click(page, "Logga in");
+  await page.waitForSelector("#username");
+  await eidLogin(page, "Freja eID", "forelder-c");
+  await page.getByText("Är du själv medlem i Scouterna?").waitFor();
+  await page.getByText("Jag är inte medlem").click();
+  await page.getByText("Lägg till barn").waitFor();
+  await shot(page, "forelder-c-not-a-member");
+  expect((await admin("/users?search=*%40eid&max=10")).filter((u) => u.username.endsWith("@eid")).length === 2, "Förälder C is a second, separate person");
+
+  // ---- Scenario 5: D31 and two e-IDs for one person ----
+  await reset();
+  await linkEndpoint(true);
+  page = await newPage();
+  await page.goto(FAM);
+  await click(page, "Logga in");
+  await page.waitForSelector("#username");
+  await eidLogin(page, "BankID", "forelder-a");
+  await click(page, "Fortsätt");
+  await page.getByText("Välj konto för").waitFor();
+  await linkEndpoint(false);
+  page = await newPage();
+  await page.goto(FAM);
+  await click(page, "Logga in");
+  await page.waitForSelector("#username");
+  await fillLogin(page, "9100001", "losenA");
+  await siteDone(page);
+  await click(page, "Byt konto");
+  await page.getByText("Välj konto för").waitFor();
+  await shot(page, "D31a-password-login-offers-the-persons-children");
+  t = await text(page);
+  expect(t.includes("Barn 1") && t.includes("Barn 2") && !t.includes("Lägg till barn"), "D31 (a): password login as a person's self link offers the guardian links, but no 'Lägg till barn'");
+  await page.goto(FAM);
+  await click(page, "Byt konto");
+  await page.getByText("Välj konto för").waitFor();
+  await click(page, "Lägg till konto");
+  await page.waitForSelector("#username");
+  await eidLogin(page, "Freja eID", "forelder-a");
+  await page.getByText("Välj konto för").waitFor();
+  await shot(page, "two-eids-same-person-freja-after-bankid");
+  expect((await admin("/users?search=*%40eid&max=10")).filter((u) => u.username.endsWith("@eid")).length === 1, "A via BankID and Freja eID is one person");
+  expect((await text(page)).includes("Lägg till barn"), "the e-ID login of the same person upgrades the assurance: 'Lägg till barn' is offered");
 
   await browser.close();
   console.log(failures ? `${failures} check(s) FAILED` : "all checks passed");
