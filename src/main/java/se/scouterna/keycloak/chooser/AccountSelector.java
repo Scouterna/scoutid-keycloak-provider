@@ -68,17 +68,18 @@ public final class AccountSelector {
             return new Decision(Outcome.CHOOSER, null, pre);
         }
 
+        // An explicit login_hint from the client beats the stored binding.
         if (passive) {
-            if (bound != null) return Decision.of(Outcome.SILENT, bound.sessionId());
             if (hinted != null) return Decision.of(Outcome.SILENT, hinted.sessionId());
+            if (bound != null) return Decision.of(Outcome.SILENT, bound.sessionId());
             if (eligible.isEmpty()) return Decision.of(Outcome.LOGIN); // -> login_required
             if (eligible.size() == 1 && !bindingExpired) return Decision.of(Outcome.SILENT, eligible.get(0).sessionId());
             return Decision.of(Outcome.ACCOUNT_SELECTION_REQUIRED);
         }
 
+        if (hinted != null) return Decision.of(Outcome.SILENT, hinted.sessionId());
         if (bound != null) return Decision.of(Outcome.SILENT, bound.sessionId());          // F2
         if (live.isEmpty()) return Decision.of(Outcome.LOGIN);                               // F1
-        if (hinted != null) return Decision.of(Outcome.SILENT, hinted.sessionId());
         if (bindingExpired) return Decision.of(Outcome.CHOOSER);                             // F8 / D7
         if (eligible.size() == 1) return Decision.of(Outcome.CONTINUE_AS, eligible.get(0).sessionId()); // F3 / D12
         return Decision.of(Outcome.CHOOSER);                                                 // F4 (and "only ineligible" case)

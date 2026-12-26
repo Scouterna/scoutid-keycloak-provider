@@ -6,8 +6,7 @@ import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
 import org.keycloak.OAuth2Constants;
 import org.keycloak.authentication.AuthenticationFlowContext;
-import org.keycloak.authentication.AuthenticationFlowError;
-import org.keycloak.authentication.AuthenticationFlowException;
+import org.keycloak.authentication.AuthenticationProcessor;
 import org.keycloak.authentication.Authenticator;
 import org.keycloak.models.AuthenticatorConfigModel;
 import org.keycloak.models.ClientModel;
@@ -17,7 +16,6 @@ import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.protocol.oidc.OIDCLoginProtocol;
 import org.keycloak.services.managers.AuthenticationManager;
-import org.keycloak.services.managers.AuthenticationSessionManager;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import se.scouterna.keycloak.ScoutnetCookieAuthenticator;
 
@@ -123,8 +121,15 @@ public class AccountChooserAuthenticator implements Authenticator {
                 context.challenge(render(context, TEMPLATE_CHOOSER, "chooser", mode, live, pre));
             }
             case LOGIN -> context.attempted();
-            case ACCOUNT_SELECTION_REQUIRED -> throw new AuthenticationFlowException(
-                AuthenticationFlowError.INVALID_USER, accountSelectionRequiredResponse(context));
+            case ACCOUNT_SELECTION_REQUIRED -> {
+                // Throwing an AuthenticationFlowException does NOT work here: DefaultAuthenticationFlow
+                // swallows exceptions of ALTERNATIVE executions and moves on to the password form, which
+                // then yields login_required. A challenge is turned into login_required by Keycloak's
+                // prompt=none handling unless FORWARDED_PASSIVE_LOGIN is set, in which case the
+                // challenge response is returned to the browser as is.
+                context.getAuthenticationSession().setAuthNote(AuthenticationProcessor.FORWARDED_PASSIVE_LOGIN, "true");
+                context.forceChallenge(accountSelectionRequiredResponse(context));
+            }
         }
     }
 
@@ -185,6 +190,7 @@ public class AccountChooserAuthenticator implements Authenticator {
 
         AuthenticationSessionModel authSession = context.getAuthenticationSession();
         authSession.setAuthNote(AuthenticationManager.SSO_AUTH, "true");
+        authSession.setAuthNote(ScoutidCookieProvider.NOTE_KEEP_SESSIONS, "true");
         context.setUser(user);
         context.attachUserSession(l.userSession);
 
@@ -338,8 +344,8 @@ public class AccountChooserAuthenticator implements Authenticator {
     /**
      * OIDC Core 3.1.2.6 error for prompt=none with an ambiguous choice. Keycloak's own prompt=none
      * handling only knows login_required / interaction_required, and discards any challenge a
-     * flow returns, so we build the error redirect ourselves and hand it to the processor
-     * through an AuthenticationFlowException (it returns {@code e.getResponse()} as is).
+     * flow returns, so we build the error redirect ourselves and return it as a forced challenge
+     * (see the FORWARDED_PASSIVE_LOGIN note in {@link #authenticate}).
      */
     private Response accountSelectionRequiredResponse(AuthenticationFlowContext context) {
         AuthenticationSessionModel as = context.getAuthenticationSession();
@@ -355,7 +361,6 @@ public class AccountChooserAuthenticator implements Authenticator {
         if (state != null) q.append('&').append(OAuth2Constants.STATE).append('=').append(java.net.URLEncoder.encode(state, StandardCharsets.UTF_8));
         String sep = fragment ? "#" : (redirect.contains("?") ? "&" : "?");
         URI location = URI.create(redirect + sep + q);
-        new AuthenticationSessionManager(context.getSession()).removeTabIdInAuthenticationSession(context.getRealm(), as);
         return Response.status(Response.Status.FOUND).location(location).build();
     }
 

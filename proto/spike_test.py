@@ -57,9 +57,21 @@ class Form(html.parser.HTMLParser):
             self.title += d
 
 
+class LocalhostPolicy(http.cookiejar.DefaultCookiePolicy):
+    """Real browsers treat http://localhost as a secure context and accept/send Secure cookies; urllib does not."""
+    def return_ok_secure(self, cookie, request):
+        return True
+    def set_ok_secure(self, cookie, request):
+        return True
+
+
+def new_jar():
+    return http.cookiejar.CookieJar(policy=LocalhostPolicy())
+
+
 class Browser:
     def __init__(self):
-        self.jar = http.cookiejar.CookieJar()
+        self.jar = new_jar()
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect)
         self.last_html = ""
 
@@ -277,7 +289,7 @@ def main():
     # ---------------------------------------------------------------- 3. security: never trust KEYCLOAK_IDENTITY
     print("== 3. KEYCLOAK_IDENTITY is not trusted / cookie integrity")
     b2 = Browser()
-    b2.jar = http.cookiejar.CookieJar()
+    b2.jar = new_jar()
     for c in b.jar:
         if c.name != "SCOUTID_DEVICE":
             b2.jar.set_cookie(c)
@@ -363,12 +375,17 @@ def main():
     ta = login(b, "A", "site-chooser")
     tb = login(b, "B", "site-chooser2")
     sessstate_cookie = b.cookie("KEYCLOAK_SESSION")
+    def h(sid):
+        return base64.urlsafe_b64encode(hashlib.sha384(sid.encode()).digest()).rstrip(b"=").decode()
     res = b.authorize("site-chooser")
-    print("       KEYCLOAK_SESSION cookie:", sessstate_cookie, " (realm/userId/sessionId of the LAST used account)")
     cb_params = res[1]
-    check("callback carries session_state of A, KEYCLOAK_SESSION names B (iframe sees mismatch)",
-          cb_params.get("session_state") == ta["id"]["sid"] and sessstate_cookie[-1].split("/")[-1] == tb["id"]["sid"],
-          f"session_state(A)={cb_params.get('session_state')} KEYCLOAK_SESSION.session={sessstate_cookie[-1].split('/')[-1]} B.sid={tb['id']['sid']}")
+    ks = b.cookie("KEYCLOAK_SESSION")[-1]
+    check("after A's silent login KEYCLOAK_SESSION = hash(A.sid); login-status-iframe of site-chooser sees 'unchanged'",
+          ks == h(ta["id"]["sid"]) and cb_params.get("session_state") == ta["id"]["sid"], f"session_state={cb_params.get('session_state')}")
+    res = b.authorize("site-chooser2")
+    ks2 = b.cookie("KEYCLOAK_SESSION")[-1]
+    check("B's silent login flips KEYCLOAK_SESSION to hash(B.sid), so site-chooser's iframe now reports 'changed' (flapping risk)",
+          ks2 == h(tb["id"]["sid"]) and ks2 != ks, f"KEYCLOAK_SESSION A->B: {ks[:10]}.. -> {ks2[:10]}..")
     st, _, iframe = b.request(f"{KC}/realms/{REALM}/protocol/openid-connect/login-status-iframe.html")
     uses = re.findall(r"KEYCLOAK_SESSION[^;\n]*", iframe)[:3]
     print("       login-status-iframe reads:", uses)

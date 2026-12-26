@@ -104,6 +104,14 @@ class AccountSelectorTest {
     }
 
     @Test
+    void loginHintBeatsBinding() {
+        Decision d = AccountSelector.decide(List.of(hint("a"), c("b")), "b", null);
+        assertEquals(Outcome.SILENT, d.outcome());
+        assertEquals("a", d.sessionId());
+        assertEquals("a", AccountSelector.decide(List.of(hint("a"), c("b")), "b", "none").sessionId());
+    }
+
+    @Test
     void loginHintToIneligibleAccountIsNotUsed() {
         List<Candidate> l = List.of(c("a"), new Candidate("b", false, true), c("c"));
         assertEquals(Outcome.CHOOSER, AccountSelector.decide(l, null, null).outcome());

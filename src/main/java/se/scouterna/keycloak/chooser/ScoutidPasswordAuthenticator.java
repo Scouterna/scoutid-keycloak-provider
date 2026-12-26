@@ -53,6 +53,7 @@ public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
                 rememberMe, null, null, persistence);
         }
         target.setNote(AccountChooserAuthenticator.NOTE_AUTH_METHOD, AuthMethod.PASSWORD.id());
+        authSession.setAuthNote(ScoutidCookieProvider.NOTE_KEEP_SESSIONS, "true");
         context.attachUserSession(target);
 
         // Drop dead entries, then register this account and bind the website to it.
