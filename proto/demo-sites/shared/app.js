@@ -4,6 +4,7 @@ const KC = P.keycloak;
 const REDIRECT = location.origin + '/';
 const HIGHLIGHT = ['sub', 'preferred_username', 'act', 'scoutid_relation'];
 const $ = (s, el = document) => el.querySelector(s);
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 document.documentElement.style.setProperty('--color', P.color);
 document.documentElement.style.setProperty('--bg', P.background);
 
@@ -51,9 +52,8 @@ function show(title, jwt) {
   const lines = JSON.stringify(claims, null, 2).split('\n');
   // highlight top-level keys of interest (2-space indent = top level)
   const html = lines.map((l) => {
-    const esc = l.replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const m = /^  "([^"]+)":/.exec(l);
-    return m && HIGHLIGHT.includes(m[1]) ? `<span class="hl">${esc}</span>` : esc;
+    return m && HIGHLIGHT.includes(m[1]) ? `<span class="hl">${esc(l)}</span>` : esc(l);
   }).join('\n');
   return `<h2>${title}</h2><pre>${html}</pre>`;
 }
@@ -62,7 +62,7 @@ function render(message) {
   const idt = sessionStorage.getItem('id_token'), at = sessionStorage.getItem('access_token');
   const missing = HIGHLIGHT.filter((k) => !(idt && k in decode(idt)) && !(at && k in decode(at)));
   document.body.innerHTML = `
-    <header><h1>${P.name}</h1><p>${P.description} &middot; klient <code>${P.clientId}</code></p></header>
+    <header><h1>${P.name}</h1><p>${esc(P.description)} &middot; klient <code>${esc(P.clientId)}</code></p></header>
     <main>
       <p>
         <button id="login">Logga in</button>
@@ -70,7 +70,7 @@ function render(message) {
         <button id="silent" class="sec">Kolla tyst</button>
         <button id="logout" class="sec">Logga ut</button>
       </p>
-      ${message ? `<div class="msg ${message.error ? 'err' : ''}">${message.error ? 'Fel från Keycloak: <b>' + message.error + '</b>' : message.text}</div>` : ''}
+      ${message ? `<div class="msg ${message.error ? 'err' : ''}">${message.error ? 'Fel från Keycloak: <b>' + esc(message.error) + '</b>' : message.text}</div>` : ''}
       <p><small>Markerade claims: ${HIGHLIGHT.join(', ')}${idt || at ? ` &middot; saknas i token: ${missing.join(', ') || 'inga'}` : ''}</small></p>
       ${show('ID-token', idt)}${show('Access-token', at)}
     </main>`;

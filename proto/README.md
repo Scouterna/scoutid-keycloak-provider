@@ -12,7 +12,7 @@ proto/build-provider.sh             # provider from source with Docker -> target
 proto/build-theme.sh                # theme (../scoutid-keycloak-theme, branch proto/multi-account) with Docker -> ./keycloak-theme-for-kc-all-other-versions.jar
 docker compose up -d --build        # project name: scoutid-proto
 python3 proto/e2e_test.py           # HTTP-level checks (Python 3 stdlib only), after Keycloak and the config import are up
-NODE_PATH=/tmp/pw/node_modules node proto/browser-test.cjs   # Chromium click-through, screenshots in proto/shots/ (setup: header of the file)
+NODE_PATH=/tmp/pw/node_modules node proto/browser-test.cjs   # Chromium rendering checks (texts, badges, names as text), screenshots in proto/shots/ (setup: header of the file)
 docker compose down -v              # tear down
 ```
 
@@ -25,7 +25,7 @@ Ports: Keycloak listens on `KEYCLOAK_PORT` (default 8180, https `KEYCLOAK_HTTPS_
 the container, because its issuer (`http://localhost:$KEYCLOAK_PORT`) must be the same for the browser and for
 Keycloak itself (the fake e-ID realms are OIDC providers reached through it). Export both variables to change them;
 the demo sites, config import and test scripts read `KEYCLOAK_PORT`. The demo sites (8081, 8082) and the mock
-Scoutnet (8091) have fixed ports.
+Scoutnet (8091, bound to 127.0.0.1) have fixed ports.
 
 ## URLs
 
@@ -85,10 +85,11 @@ in one browser `KEYCLOAK_SESSION` only follows the last used account, so the ifr
 
 - Make Förälder C a member (late membership)
 - Revoke a person's tokens (their persistent token fails at `refresh_token` -> "reconnect needed")
-- Toggle the invented link endpoint, reset all fixtures
+- Toggle the invented link endpoint, rename a person (`POST /admin/rename/{key} {first,last}`), remove a guardian relation (`POST /admin/remove-guardian/{guardian}/{child}`)
+- Switch a Scoutnet outage on and off (503 for profile, roles and token refresh), reset all fixtures
 
 Same as curl: `POST /admin/make-member/forelder-c`, `POST /admin/revoke-tokens/barn-2`,
-`POST /admin/link-endpoint {"enabled":true}`,
+`POST /admin/link-endpoint {"enabled":true}`, `POST /admin/outage {"enabled":true}`,
 `POST /admin/reset`, `GET /admin/state`.
 
 ## Invented link endpoint (does NOT exist in real Scoutnet)
@@ -128,8 +129,8 @@ From inside compose: `http://mock-scoutnet:8080/api/ext/link/accounts`.
   `accounts[]` = `key`, `displayName`, `memberNo`, `primaryGroup`, `badge` (`loggedIn`|`eid`|`guardian`), `eligible`,
   `ineligibleReason` (`notAvailableHere`), `needsReconnect`. The chooser form posts `selectedAccount=<key>` or
   `action=add|addChild|logoutAll`.
-- A dead stored Scoutnet token (`needsReconnect`) is detected when the chooser renders (throttled by the config's
-  `scoutnet.fetch.interval.minutes`, 0 in the prototype); selecting such an account opens its password form with the
+- A dead stored Scoutnet token (`needsReconnect`) is detected when an attach asks Scoutnet (throttled by the config's
+  `scoutnet.fetch.interval.minutes`, 60 in the prototype; the e2e sets 0 temporarily) and remembered as a session note, so the chooser never calls Scoutnet itself; a Scoutnet outage keeps the session; selecting such an account opens its password form with the
   member number prefilled and a back link; the password login reuses that account's session.
 ## Phase 2: person users, links, e-ID and guardian sessions
 
@@ -172,5 +173,5 @@ Code: `se.scouterna.keycloak.person` (person logic) and `se.scouterna.keycloak.c
   `LinkedAccounts.tsx` puts the "connect self" button in its own form.
 
 Tests: `./mvnw test` (unit: personnummer/HMAC, links, policy, eligibility, username lifecycle);
-`python3 proto/e2e_test.py` (HTTP, Phase 1 + 2); `proto/browser-test.cjs` (Chromium, takes the screenshot dir as
+`python3 proto/e2e_test.py` (HTTP, Phase 1 + 2); `proto/browser-test.cjs` (Chromium, rendering only, takes the screenshot dir as
 argument; Phase 1 + 2).

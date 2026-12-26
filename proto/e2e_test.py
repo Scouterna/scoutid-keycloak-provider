@@ -9,7 +9,7 @@ Keycloak FreeMarker template embeds (pageId, url.loginAction, and the provider's
 Run:  python3 proto/e2e_test.py      (KEYCLOAK_PORT, default 8180, selects Keycloak)
 Exit code is non-zero if any check fails. Evidence is printed per check.
 """
-import base64, hashlib, html, http.cookiejar, json, os, re, secrets, sys
+import base64, hashlib, html, http.cookiejar, json, os, re, secrets, sys, time
 import urllib.error, urllib.parse, urllib.request
 
 KC = f"http://localhost:{os.environ.get('KEYCLOAK_PORT', '8180')}"
@@ -17,7 +17,8 @@ SCOUTNET = "http://localhost:8091"
 REALM = "master"
 # Client ids and their redirect URIs. FAM = account chooser flow, LED = self only flow.
 FAM, LED = "familjeportalen", "ledarportalen"
-REDIRECT = {FAM: "http://localhost:8081/", LED: "http://localhost:8082/", "account-console": f"{KC}/realms/{REALM}/account/"}
+REDIRECT = {FAM: "http://localhost:8081/", LED: "http://localhost:8082/", "account-console": f"{KC}/realms/{REALM}/account/",
+            "security-admin-console": f"{KC}/admin/master/console/", "noscope": "http://localhost:8081/"}
 CB = REDIRECT[FAM]
 # member number, password, display name, mock Scoutnet key
 USERS = {"A": ("9100001", "losenA", "Förälder A", "forelder-a"), "B": ("9100002", "losenB", "Förälder B", "forelder-b")}
@@ -97,7 +98,7 @@ class Browser:
             return "page", Page(status, body)
         raise RuntimeError("too many redirects")
 
-    def authorize(self, client, prompt=None, login_hint=None):
+    def authorize(self, client, prompt=None, login_hint=None, **extra):
         verifier = secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         self.verifier, self.redirect = verifier, REDIRECT[client]
@@ -105,6 +106,7 @@ class Browser:
                  nonce=secrets.token_hex(4), code_challenge=challenge, code_challenge_method="S256")
         if prompt: q["prompt"] = prompt
         if login_hint: q["login_hint"] = login_hint
+        q.update(extra)
         return self.follow(f"{KC}/realms/{REALM}/protocol/openid-connect/auth?" + urllib.parse.urlencode(q), stop=self.redirect)
 
     def post_form(self, page, extra):
@@ -143,11 +145,29 @@ def jwt(tok):
     return json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
 
 
-def admin(path, method="GET"):
+def admin(path, method="GET", body=None):
     data = urllib.parse.urlencode(dict(grant_type="password", client_id="admin-cli", username="admin", password="admin")).encode()
     tok = json.loads(urllib.request.urlopen(urllib.request.Request(f"{KC}/realms/master/protocol/openid-connect/token", data=data)).read())["access_token"]
-    r = urllib.request.urlopen(urllib.request.Request(f"{KC}/admin/realms/{REALM}{path}", method=method, headers={"Authorization": "Bearer " + tok})).read()
+    headers = {"Authorization": "Bearer " + tok}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    r = urllib.request.urlopen(urllib.request.Request(f"{KC}/admin/realms/{REALM}{path}", method=method, headers=headers,
+                                                      data=json.dumps(body).encode() if body is not None else None)).read()
     return json.loads(r) if r else None
+
+
+def set_fetch_interval(minutes):
+    """The chooser flows ask Scoutnet for an account at most this often (the prototype config says 60); tests that need a fresh check set 0."""
+    for flow in ("ScoutID self only", "ScoutID account chooser"):
+        executions = admin(f"/authentication/flows/{urllib.parse.quote(flow)}/executions")
+        config_id = next(e["authenticationConfig"] for e in executions if e["providerId"] == "scoutid-account-chooser")
+        config = admin(f"/authentication/config/{config_id}")
+        config["config"]["scoutnet.fetch.interval.minutes"] = str(minutes)
+        admin(f"/authentication/config/{config_id}", "PUT", config)
+
+
+def mock_state():
+    return json.loads(urllib.request.urlopen(SCOUTNET + "/admin/state").read())
 
 
 def persons():
@@ -306,7 +326,7 @@ def phase2():
           f"sub={t['id']['sub']} relation={t['at'].get('scoutid_relation')}")
     check("the person is not the sub of any token (never offered to services)", t["id"]["sub"] != p["id"])
     kinds = {m for _, m in device_accounts(b)}
-    check("device cookie holds a person session and the bankid-self session", kinds == {"person", "bankid-self"}, str(kinds))
+    check("device cookie holds a person session and the link-self session", kinds == {"person", "link-self"}, str(kinds))
 
     print("== 8b. Two e-IDs with the same personnummer resolve to the same person")
     b2 = Browser()
@@ -394,6 +414,7 @@ def phase2():
     res = b.post_form(res[1], {"action": "addChild"})
     res = b.post_form(res[1], {"action": "unlink", "linkId": "9100005"})
     check("'Ta bort' removes the child link (justRemoved)", res[1].kc.get("justRemoved") == B1 and [l["type"] for l in res[1].kc["links"]] == ["self"])
+    check("  ...the guardian session ended at once, before anything used the chooser again", "9100005@scoutnet" not in live_sessions(), json.dumps(live_sessions()))
     back = b.follow(urljoin(res[1].kc["backUrl"]), stop=REDIRECT[FAM])
     check("  ...the chooser no longer offers the child and its guardian session was ended", [a["displayName"] for a in back[1].accounts] == [A] and "9100005@scoutnet" not in live_sessions(), json.dumps(live_sessions()))
 
@@ -479,6 +500,7 @@ def phase2():
     check("(a) password login to A, who is a person's self link => the person's guardian links are offered (assurance scoutnet-password)",
           kind_of(res) == "chooser" and set(accs) == {A, B1, B2} and accs[A]["badge"] == "loggedIn" and accs[B1]["badge"] == "guardian", str(list(accs)))
     check("  ...but no 'Lägg till barn' (creating a guardian link needs an e-ID)", res[1].kc["canAddChild"] is False)
+    check("  ...and no card says 'via e-ID' for a session that a password opened", all(a["badge"] != "eid" for a in res[1].accounts), str([a["badge"] for a in res[1].accounts]))
     forged = pb.post_form(res[1], {"action": "addChild"})
     check("  ...and a forged addChild post does not open the linked accounts page", forged[0] == "page" and forged[1].id == "account-chooser.ftl", kind_of(forged))
     t = code_token(pb, choose_name(pb, forged[1], B1))
@@ -516,7 +538,110 @@ def phase2():
     check("  ...and still silently usable", kind_of(b.authorize(FAM, prompt="none")) == "code")
 
 
+def phase3():
+    A, B1 = USERS["A"][2], "Barn 1"
+
+    print("== 14. The device cookie is a browser-session cookie unless 'remember me' was used")
+    def device_cookie(b):
+        return next(c for c in b.jar if c.name == "SCOUTID_DEVICE")
+    reset()
+    b = Browser()
+    b.password_login(to_login_page(b, FAM)[1], "A", remember=False)
+    check("password login without 'remember me': no Max-Age, the cookie ends with the browser", device_cookie(b).expires is None)
+    reset()
+    b = Browser()
+    login(b, "A", FAM)
+    life = device_cookie(b).expires - time.time()
+    check("password login with 'remember me': Max-Age is the session maximum lifespan (30 days) at most", 0 < life <= 30 * 86400 + 120, life)
+    reset()
+    link_endpoint(True)
+    b = Browser()
+    res = eid(b, "bankid", "forelder-a")
+    b.post_form(res[1], {"action": "confirm"})
+    check("e-ID login (no remember-me choice): a browser-session cookie", device_cookie(b).expires is None)
+
+    print("== 15. Guardian sessions: no SSO cookie, end with link and person, tokens stop")
+    reset()
+    link_endpoint(True)
+    b = Browser()
+    res = eid(b, "bankid", "forelder-a")
+    res = b.post_form(res[1], {"action": "confirm"})
+    t = code_token(b, choose_name(b, res[1], B1))
+    gsid = t["id"]["sid"]
+    ident = b.cookie("KEYCLOAK_IDENTITY")
+    ident_sid = json.loads(base64.urlsafe_b64decode(ident[-1].split(".")[1] + "==")).get("sid") if ident else None
+    ks = b.cookie("KEYCLOAK_SESSION")
+    check("choosing a child never points KEYCLOAK_IDENTITY / KEYCLOAK_SESSION at the guardian session (they stay on the person's e-ID login or absent)",
+          ident_sid != gsid and (not ks or ks[-1] != base64.urlsafe_b64encode(hashlib.sha384(gsid.encode()).digest()).rstrip(b"=").decode()), f"{ident_sid} {gsid}")
+    res = b.authorize("security-admin-console")
+    check("  ...so a flow that trusts that cookie (the admin console's built-in browser flow) cannot pick the guardian session up", res[0] == "page", kind_of(res))
+    st, _, body = b.request(f"{KC}/realms/{REALM}/protocol/openid-connect/token", data=dict(grant_type="refresh_token", client_id=FAM, refresh_token=t["refresh_token"]))
+    check("the guardian's refresh token works while the person session lives", st == 200, body[:150])
+    t2 = json.loads(body)
+    person_sid = next(sid for sid, m in device_accounts(b) if m == "person")
+    admin(f"/sessions/{person_sid}", "DELETE")
+    st, _, body = b.request(f"{KC}/realms/{REALM}/protocol/openid-connect/token", data=dict(grant_type="refresh_token", client_id=FAM, refresh_token=t2["refresh_token"]))
+    check("person session gone: the guardian's refresh fails at once (no wait for the chooser, no idle timeout)", st == 400 and json.loads(body).get("error") == "invalid_grant", f"{st} {body[:150]}")
+
+    reset()
+    link_endpoint(True)
+    b = Browser()
+    res = eid(b, "bankid", "forelder-a")
+    res = b.post_form(res[1], {"action": "confirm"})
+    code_token(b, choose_name(b, res[1], B1))
+    t = code_token(b, choose_name(b, b.authorize(FAM, prompt="select_account")[1], A))
+    res = b.logout(t["id_token"], FAM)
+    check("RP-initiated logout of a self session leaves the guardian session and the person alone (D8, documented)",
+          "9100005@scoutnet" in live_sessions() and "9100001@scoutnet" not in live_sessions(), json.dumps(live_sessions()))
+
+    reset()
+    link_endpoint(True)
+    b = Browser()
+    res = eid(b, "bankid", "forelder-a")
+    res = b.post_form(res[1], {"action": "confirm"})
+    code_token(b, choose_name(b, res[1], B1))
+    check("setup: Barn 1's guardian session is live", "9100005@scoutnet" in live_sessions())
+    mock("/admin/remove-guardian/forelder-a/barn-1")
+    eid(Browser(), "bankid", "forelder-a")  # another browser: the sync at this e-ID login finds the relation gone
+    check("Scoutnet no longer lists the guardian relation: the sync at the next e-ID login ends that session at once",
+          "9100005@scoutnet" not in live_sessions(), json.dumps(live_sessions()))
+    link_endpoint(False)
+
+    reset()
+    link_endpoint(True)
+    b = Browser()
+    res = eid(b, "bankid", "forelder-a")
+    res = b.post_form(res[1], {"action": "confirm"})
+    tg = code_token(b, choose_name(b, res[1], B1))
+    b.logout(tg["id_token"], FAM)
+    check("logout with the guardian session's id_token_hint ends that session (it has no SSO cookie to log out through)", "9100005@scoutnet" not in live_sessions(), json.dumps(live_sessions()))
+    link_endpoint(False)
+
+    print("== 16. A client without the scoutid-delegation scope never gets a guardian session")
+    reset()
+    link_endpoint(True)
+    flow_id = next(f["id"] for f in admin("/authentication/flows") if f["alias"] == "ScoutID account chooser")
+    admin("/clients", "POST", dict(clientId="noscope", publicClient=True, standardFlowEnabled=True, redirectUris=["http://localhost:8081/*"],
+                                    defaultClientScopes=["profile"], authenticationFlowBindingOverrides={"browser": flow_id}))
+    try:
+        b = Browser()
+        res = eid(b, "bankid", "forelder-a")
+        b.post_form(res[1], {"action": "confirm"})
+        res = b.authorize("noscope", prompt="select_account")
+        accs = {a["displayName"]: a for a in res[1].accounts}
+        check("the chooser flow, but the client lacks the scope: it acts as self only (children greyed out, no 'Lägg till barn')",
+              res[1].kc["mode"] == "self" and not accs[B1]["eligible"] and accs[A]["eligible"] and res[1].kc["canAddChild"] is False, str(res[1].kc["mode"]))
+        forged = b.post_form(res[1], {"selectedAccount": accs[B1]["key"]})
+        check("  ...a forged post that selects the child is refused: no code, no guardian session", forged[0] == "page" and "9100005@scoutnet" not in live_sessions(), kind_of(forged))
+        res = b.authorize(FAM, prompt="select_account")
+        check("  ...while Familjeportalen (with the scope) offers the child", next(a for a in res[1].accounts if a["displayName"] == B1)["eligible"] is True)
+    finally:
+        admin(f"/clients/{admin('/clients?clientId=noscope')[0]['id']}", "DELETE")
+    link_endpoint(False)
+
+
 def main():
+    set_fetch_interval(60)  # a run that crashed in scenario 7 may have left it at 0
     A, B = USERS["A"][2], USERS["B"][2]
 
     # ---------------------------------------------------------------- 1. two concurrent sessions
@@ -563,6 +688,9 @@ def main():
     check("  next plain login at FAM is silent B", kind_of(res) == "code" and b.exchange(FAM, res[1]["code"])["id"]["sub"] == tb["id"]["sub"])
     res = b.authorize("account-console", prompt="none")
     check("prompt=none, two accounts, no binding => account_selection_required", kind_of(res) == "error:account_selection_required", res[1] if res[0] == "callback" else kind_of(res))
+    res = b.authorize("account-console", prompt="none", response_mode="form_post")
+    check("  ...in the client's response mode: form_post gets a form that posts the error, not a query redirect",
+          res[0] == "page" and 'name="error" value="account_selection_required"' in res[1].body.lower(), res[1].body[:200] if res[0] == "page" else res)
     res = b.authorize(FAM, prompt="none")
     check("prompt=none with binding => code", kind_of(res) == "code", kind_of(res))
     res = b.authorize("account-console", login_hint="9100002")
@@ -648,11 +776,23 @@ def main():
     check("account REST API answers for A although KEYCLOAK_IDENTITY=B", st == 200 and json.loads(body).get("username", "").startswith("9100001"), f"status={st}")
 
     # ---------------------------------------------------------------- 7. dead Scoutnet token
-    print("== 7. Dead Scoutnet token => reconnect")
+    print("== 7. Dead Scoutnet token => reconnect; Scoutnet outage => keep the session")
     reset()
     b = Browser()
     login(b, "A", FAM)
-    check("silent login does a fresh profile fetch with the stored token (fetch interval 0)", kind_of(b.authorize(FAM, prompt="none")) == "code")
+    fetches = mock_state()["profileFetches"]
+    check("fetch interval 60 (prototype config): silent logins within the hour do not ask Scoutnet again",
+          kind_of(b.authorize(FAM, prompt="none")) == "code" and kind_of(b.authorize("account-console", prompt="none")) == "code" and mock_state()["profileFetches"] == fetches, mock_state()["profileFetches"] - fetches)
+    set_fetch_interval(0)
+    before = mock_state()["profileFetches"]
+    check("interval 0: showing the chooser never asks Scoutnet (it only shows what an earlier attach found)",
+          kind_of(b.authorize(LED, prompt="select_account")) == "chooser" and mock_state()["profileFetches"] == before, mock_state()["profileFetches"] - before)
+    check("silent login does a fresh profile fetch with the stored token", kind_of(b.authorize(FAM, prompt="none")) == "code" and mock_state()["profileFetches"] > before)
+    mock("/admin/outage", b'{"enabled":true}')
+    check("Scoutnet down (503): the session is kept, silent login still works (not 'reconnect')", kind_of(b.authorize(FAM, prompt="none")) == "code")
+    res = b.authorize(LED, prompt="select_account")
+    check("  ...and the account is a normal card, not a reconnect card", kind_of(res) == "chooser" and res[1].accounts[0]["needsReconnect"] is False, kind_of(res))
+    mock("/admin/outage", b'{"enabled":false}')
     mock("/admin/revoke-tokens/forelder-a")
     check("revoked token => silent attach refused (login_required)", kind_of(b.authorize(FAM, prompt="none")) == "error:login_required")
     res = b.authorize(LED)
@@ -664,8 +804,10 @@ def main():
     res = b.password_login(res[1], "A")
     check("password login renews it and reuses the account's session (still one session)", kind_of(res) == "code" and len(live_sessions().get("9100001@scoutnet", [])) == 1, json.dumps(live_sessions()))
     check("  ...and the account works silently again", kind_of(b.authorize(FAM, prompt="none")) == "code")
+    set_fetch_interval(60)
 
     phase2()
+    phase3()
 
     print()
     print(f"{sum(results)}/{len(results)} checks passed")
