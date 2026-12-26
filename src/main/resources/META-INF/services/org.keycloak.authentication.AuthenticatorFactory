@@ -2,3 +2,5 @@ se.scouterna.keycloak.ScoutnetAuthenticatorFactory
 se.scouterna.keycloak.ScoutnetCookieAuthenticatorFactory
 se.scouterna.keycloak.chooser.AccountChooserAuthenticatorFactory
 se.scouterna.keycloak.chooser.ScoutidPasswordAuthenticatorFactory
+se.scouterna.keycloak.person.EidPersonAuthenticatorFactory
+se.scouterna.keycloak.person.EidLoginAuthenticatorFactory
