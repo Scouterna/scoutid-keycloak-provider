@@ -54,3 +54,52 @@ clients:
       - email
       - phone
       - scoutnet-memberships
+
+  # ---- Prototype demo websites (see proto/README.md) ----------------------------------
+  # Public clients, auth code + PKCE. No consent screen.
+  # TODO(prototype): the browser binding below is the current "ScoutID browser login" flow.
+  #   Point Familjeportalen at the new account-chooser flow and Ledarportalen at the
+  #   self-only flow once those exist.
+  - clientId: familjeportalen
+    name: Familjeportalen
+    description: "Demo website for the account-chooser flow (guardians may act as children)"
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8081/*"
+    webOrigins:
+      - "http://localhost:8081"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:8081/*"
+    authenticationFlowBindingOverrides:
+      browser: "ScoutID browser login"   # TODO: account-chooser flow
+    defaultClientScopes:
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships
+
+  - clientId: ledarportalen
+    name: Ledarportalen
+    description: "Demo website for the self-only flow (never a guardian session)"
+    enabled: true
+    publicClient: true
+    standardFlowEnabled: true
+    directAccessGrantsEnabled: false
+    redirectUris:
+      - "http://localhost:8082/*"
+    webOrigins:
+      - "http://localhost:8082"
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: "http://localhost:8082/*"
+    authenticationFlowBindingOverrides:
+      browser: "ScoutID browser login"   # TODO: self-only flow
+    defaultClientScopes:
+      - profile
+      - email
+      - phone
+      - scoutnet-memberships

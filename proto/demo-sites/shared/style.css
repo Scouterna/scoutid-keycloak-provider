@@ -1,0 +1,11 @@
+body{font:15px system-ui,sans-serif;margin:0;background:var(--bg)}
+header{background:var(--color);color:#fff;padding:1rem 2rem}
+header h1{margin:0}header p{margin:.2rem 0 0;opacity:.9}
+main{padding:1rem 2rem;max-width:1100px}
+button{background:var(--color);color:#fff;border:0;border-radius:4px;padding:.55rem 1rem;margin:0 .4rem .4rem 0;font-size:15px;cursor:pointer}
+button.sec{background:#fff;color:var(--color);border:1px solid var(--color)}
+pre{background:#fff;border:1px solid #ccc;padding:.7rem;overflow:auto;max-height:28rem}
+.hl{background:#fff3a3;display:block;font-weight:bold}
+.msg{padding:.6rem 1rem;border-left:5px solid var(--color);background:#fff;margin:.6rem 0}
+.err{border-color:#b00020;color:#b00020}
+h2{color:var(--color)}
