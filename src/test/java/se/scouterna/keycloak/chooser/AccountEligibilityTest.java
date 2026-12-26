@@ -16,9 +16,21 @@ class AccountEligibilityTest {
     }
 
     @Test
-    void chooserAcceptsEverything() {
+    void chooserAcceptsEveryAccountMethod() {
         for (AuthMethod m : AuthMethod.values()) {
-            assertTrue(AccountEligibility.DEFAULT.check(ChooserMode.ACCOUNT_CHOOSER, m).eligible());
+            if (m != AuthMethod.PERSON) assertTrue(AccountEligibility.DEFAULT.check(ChooserMode.ACCOUNT_CHOOSER, m).eligible());
+        }
+    }
+
+    @Test
+    void guardianIsNeverEligibleInSelfOnly() {
+        assertFalse(AccountEligibility.DEFAULT.check(ChooserMode.SELF_ONLY, AuthMethod.BANKID_GUARDIAN).eligible());
+    }
+
+    @Test
+    void personSessionIsNeverOffered() {
+        for (ChooserMode mode : ChooserMode.values()) {
+            assertFalse(AccountEligibility.DEFAULT.check(mode, AuthMethod.PERSON).eligible());
         }
     }
 }

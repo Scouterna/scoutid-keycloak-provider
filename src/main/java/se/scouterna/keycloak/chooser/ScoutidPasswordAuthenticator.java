@@ -3,17 +3,19 @@ package se.scouterna.keycloak.chooser;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
 import org.keycloak.authentication.AuthenticationFlowContext;
-import org.keycloak.authentication.AuthenticationProcessor;
 import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.models.utils.KeycloakModelUtils;
-import org.keycloak.services.Urls;
 import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import se.scouterna.keycloak.ScoutnetAuthenticator;
+import se.scouterna.keycloak.person.Link;
+import se.scouterna.keycloak.person.LinkPolicy.Assurance;
+import se.scouterna.keycloak.person.PersonUsers;
+import se.scouterna.keycloak.person.Personnummer;
 
 /**
  * The Scoutnet password form for the multi-account flows ("Lägg till konto" and first login).
@@ -26,8 +28,7 @@ import se.scouterna.keycloak.ScoutnetAuthenticator;
  * authenticated" (Errors.DIFFERENT_USER_AUTHENTICATED). We avoid it by creating a brand new
  * user session ourselves, with a random id, and attaching it before success().
  *
- * If the same account is already in the device cookie with a live session, that session is
- * reused (one session per account), and its method is refreshed to "password".
+ * If the account already has a live password session in the device cookie, that session is reused.
  */
 public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
 
@@ -40,11 +41,7 @@ public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
         LoginFormsProvider form = super.loginForm(context);
         AuthenticationSessionModel authSession = context.getAuthenticationSession();
         if ("true".equals(authSession.getAuthNote(AccountChooserAuthenticator.NOTE_FROM_CHOOSER))) {
-            // Like url.loginRestartFlowUrl, but skip_logout=true: the default restart would end the session in
-            // KEYCLOAK_IDENTITY. Restarting runs the flow again, which shows the chooser.
-            form.setAttribute("addAccountBackUrl", Urls.realmLoginRestartPage(
-                context.getUriInfo().getBaseUri(), context.getRealm().getName(), authSession.getClient().getClientId(),
-                authSession.getTabId(), AuthenticationProcessor.getClientData(context.getSession(), authSession), true).toString());
+            form.setAttribute("addAccountBackUrl", FlowRestart.url(context));
         }
         String username = authSession.getAuthNote(AccountChooserAuthenticator.NOTE_RECONNECT_USERNAME);
         if (username != null) {
@@ -67,7 +64,7 @@ public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
         UserSessionModel target = null;
         for (DeviceCookieData.Account a : data.accounts()) {
             UserSessionModel us = session.sessions().getUserSession(realm, a.sessionId());
-            if (us != null && us.getUser() != null && us.getUser().getId().equals(user.getId())
+            if (a.method() == AuthMethod.PASSWORD && us != null && us.getUser() != null && us.getUser().getId().equals(user.getId())
                 && AuthenticationManager.isSessionValid(realm, us)) {
                 target = us;
                 break;
@@ -80,8 +77,8 @@ public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
                 KeycloakModelUtils.generateId(), realm, user, user.getUsername(),
                 context.getConnection().getRemoteHost(), authSession.getProtocol(),
                 rememberMe, null, null, persistence);
+            target.setNote(SessionNotes.AUTH_METHOD, AuthMethod.PASSWORD.id());
         }
-        target.setNote(AccountChooserAuthenticator.NOTE_AUTH_METHOD, AuthMethod.PASSWORD.id());
         authSession.setAuthNote(ScoutidCookieProvider.NOTE_KEEP_SESSIONS, "true");
         context.attachUserSession(target);
 
@@ -92,6 +89,26 @@ public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
         });
         data.addAccount(target.getId(), AuthMethod.PASSWORD);
         data.bind(authSession.getClient().getClientId(), target.getId());
+        actAsPerson(context, data, user);
         store.write(data);
+    }
+
+    /**
+     * D31: a ScoutID password login can also act as the person. (a) The account is some person's self link:
+     * that person. (b) The username was a personnummer: Scoutnet only accepts the member's own, so the person of
+     * that personnummer is found or created and linked to this account (D25). Assurance: scoutnet-password.
+     */
+    private void actAsPerson(AuthenticationFlowContext context, DeviceCookieData data, UserModel member) {
+        KeycloakSession session = context.getSession();
+        RealmModel realm = context.getRealm();
+        String memberNo = PersonUsers.memberNo(member);
+        String pnr = Personnummer.normalize(context.getHttpRequest().getDecodedFormParameters().getFirst("username"));
+        UserModel person = pnr != null ? PersonUsers.findOrCreate(session, realm, pnr) : PersonUsers.findBySelfMember(session, realm, memberNo);
+        if (person == null) return;
+        if (pnr != null) {
+            PersonUsers.setName(person, member.getFirstName(), member.getLastName());
+            if (PersonUsers.link(person, memberNo) == null) PersonUsers.addLink(session, realm, person, Link.Type.SELF, memberNo, Link.Source.MANUAL);
+        }
+        PersonSession.open(session, realm, data, person, Assurance.SCOUTNET_PASSWORD, context.getAuthenticationSession());
     }
 }

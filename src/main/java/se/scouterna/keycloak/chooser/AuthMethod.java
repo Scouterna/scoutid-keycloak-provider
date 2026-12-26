@@ -1,18 +1,18 @@
 package se.scouterna.keycloak.chooser;
 
 /**
- * How an account in the device cookie was authenticated in this browser.
- * Phase 1 only produces {@link #PASSWORD}; the other values exist so the eligibility
- * filter ({@link AccountEligibility}) can be extended in later phases without
- * changing the cookie format.
+ * How an account in the device cookie was authenticated in this browser. The eligibility filter
+ * ({@link AccountEligibility}) works on this value.
  */
 public enum AuthMethod {
     /** Logged in with the account's own Scoutnet password. Counts as "self". */
     PASSWORD("password"),
-    /** Phase 2: e-ID login for the account holder's own account. Counts as "self". */
+    /** Member session opened through the person's self link. Counts as "self". */
     BANKID_SELF("bankid-self"),
-    /** Phase 2: session opened through a guardian link. Never "self". */
-    BANKID_GUARDIAN("bankid-guardian");
+    /** Member session opened through a guardian link. Never "self". */
+    BANKID_GUARDIAN("bankid-guardian"),
+    /** The person session (anchor of the linked sessions). Never offered to a service. */
+    PERSON("person");
 
     private final String id;
 

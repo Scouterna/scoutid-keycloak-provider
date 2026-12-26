@@ -5,8 +5,7 @@ package se.scouterna.keycloak.chooser;
  * given the service's {@link ChooserMode}. Pure function of (mode, how the account was
  * authenticated), so it is trivially unit-testable.
  *
- * Phase 2 adds guardian sessions simply by recording {@link AuthMethod#BANKID_GUARDIAN} in the
- * device cookie; {@link #DEFAULT} already rejects those for self-only services.
+ * A person session is never offered to a service, and a guardian session never to a self-only service.
  */
 @FunctionalInterface
 public interface AccountEligibility {
@@ -26,12 +25,10 @@ public interface AccountEligibility {
         }
     }
 
-    AccountEligibility DEFAULT = (mode, method) -> {
-        if (mode == ChooserMode.ACCOUNT_CHOOSER) return Result.ok();
-        // SELF_ONLY: only sessions where the account holder is the one who logged in.
-        return switch (method) {
-            case PASSWORD, BANKID_SELF -> Result.ok();
-            case BANKID_GUARDIAN -> Result.no(REASON_NOT_AVAILABLE_HERE);
-        };
+    AccountEligibility DEFAULT = (mode, method) -> switch (method) {
+        case PERSON -> Result.no(REASON_NOT_AVAILABLE_HERE);
+        case PASSWORD, BANKID_SELF -> Result.ok();
+        // Only self-only services refuse accounts reached through someone else's login.
+        case BANKID_GUARDIAN -> mode == ChooserMode.ACCOUNT_CHOOSER ? Result.ok() : Result.no(REASON_NOT_AVAILABLE_HERE);
     };
 }
