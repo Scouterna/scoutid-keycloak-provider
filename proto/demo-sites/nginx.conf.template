@@ -1,0 +1,13 @@
+# envsubst fills in KEYCLOAK_PORT (nginx image templates feature).
+server {
+  listen 8081;
+  root /srv/familjeportalen;
+  location /shared/ { alias /srv/shared/; }
+  location = /env.js { default_type application/javascript; return 200 "window.KEYCLOAK_PORT = ${KEYCLOAK_PORT};"; }
+}
+server {
+  listen 8082;
+  root /srv/ledarportalen;
+  location /shared/ { alias /srv/shared/; }
+  location = /env.js { default_type application/javascript; return 200 "window.KEYCLOAK_PORT = ${KEYCLOAK_PORT};"; }
+}

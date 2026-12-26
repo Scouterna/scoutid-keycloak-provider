@@ -130,8 +130,7 @@ async function admin(req, res, path) {
   else if ((m = /^\/admin\/revoke-tokens\/([\w-]+)$/.exec(path)) && P[m[1]]) {
     for (const [t, v] of tokens) if (v.key === m[1]) tokens.delete(t);
     log('admin: revoked tokens for', m[1]);
-  } else if ((m = /^\/admin\/set-dob\/([\w-]+)$/.exec(path)) && P[m[1]] && /^\d{4}-\d{2}-\d{2}$/.test(body.dob || '')) { P[m[1]].dob = body.dob; log('admin: dob', m[1], body.dob); }
-  else if (path === '/admin/link-endpoint') { linkEnabled = !!body.enabled; log('admin: link endpoint', linkEnabled); }
+  } else if (path === '/admin/link-endpoint') { linkEnabled = !!body.enabled; log('admin: link endpoint', linkEnabled); }
   else if (path === '/admin/reset') { P = people(); tokens.clear(); log('admin: reset'); }
   else return send(res, 404, { err: 'unknown admin action or bad input' });
   send(res, 200, state());

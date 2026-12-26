@@ -1,5 +1,5 @@
 # LOCAL PROTOTYPE ONLY: register the fake e-ID realms as OIDC identity providers in the master (ScoutID) realm.
-# Issuer is http://localhost:8080 for both browser and the Keycloak container itself (KC_HOSTNAME in docker-compose),
+# Issuer is http://localhost:KEYCLOAK_PORT (default 8180) for both browser and the Keycloak container itself (KC_HOSTNAME in docker-compose),
 # so the same URLs work for front- and back-channel.
 # Uses the default first broker login flow for now; the person-user / first-login logic comes later.
 # Aliases: bankid, freja. The ID token of each carries `personnummer`; no IdP mapper is defined yet.
@@ -15,12 +15,12 @@ identityProviders:
     storeToken: false
     firstBrokerLoginFlowAlias: first broker login
     config:
-      issuer: http://localhost:8080/realms/fake-bankid
-      authorizationUrl: http://localhost:8080/realms/fake-bankid/protocol/openid-connect/auth
-      tokenUrl: http://localhost:8080/realms/fake-bankid/protocol/openid-connect/token
-      userInfoUrl: http://localhost:8080/realms/fake-bankid/protocol/openid-connect/userinfo
-      jwksUrl: http://localhost:8080/realms/fake-bankid/protocol/openid-connect/certs
-      logoutUrl: http://localhost:8080/realms/fake-bankid/protocol/openid-connect/logout
+      issuer: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid
+      authorizationUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid/protocol/openid-connect/auth
+      tokenUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid/protocol/openid-connect/token
+      userInfoUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid/protocol/openid-connect/userinfo
+      jwksUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid/protocol/openid-connect/certs
+      logoutUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-bankid/protocol/openid-connect/logout
       useJwksUrl: "true"
       validateSignature: "true"
       clientId: scoutid
@@ -36,12 +36,12 @@ identityProviders:
     storeToken: false
     firstBrokerLoginFlowAlias: first broker login
     config:
-      issuer: http://localhost:8080/realms/fake-freja
-      authorizationUrl: http://localhost:8080/realms/fake-freja/protocol/openid-connect/auth
-      tokenUrl: http://localhost:8080/realms/fake-freja/protocol/openid-connect/token
-      userInfoUrl: http://localhost:8080/realms/fake-freja/protocol/openid-connect/userinfo
-      jwksUrl: http://localhost:8080/realms/fake-freja/protocol/openid-connect/certs
-      logoutUrl: http://localhost:8080/realms/fake-freja/protocol/openid-connect/logout
+      issuer: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja
+      authorizationUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja/protocol/openid-connect/auth
+      tokenUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja/protocol/openid-connect/token
+      userInfoUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja/protocol/openid-connect/userinfo
+      jwksUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja/protocol/openid-connect/certs
+      logoutUrl: http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/fake-freja/protocol/openid-connect/logout
       useJwksUrl: "true"
       validateSignature: "true"
       clientId: scoutid

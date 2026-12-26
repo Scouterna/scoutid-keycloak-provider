@@ -8,33 +8,37 @@ All people and numbers are fake.
 
 ```bash
 ./generate-certs.sh                 # once (certs/ is git-ignored)
-curl -fsSL -o keycloak-theme-for-kc-all-other-versions.jar \
-  https://github.com/Scouterna/scoutid-keycloak-theme/releases/latest/download/keycloak-theme-for-kc-all-other-versions.jar
-proto/build-provider.sh             # builds the provider from source with Docker -> target/keycloak-scoutnet-authenticator-proto.jar
-docker compose up -d --build        # project name: scoutid-proto-env
+proto/build-provider.sh             # provider from source with Docker -> target/keycloak-scoutnet-authenticator-proto.jar
+proto/build-theme.sh                # theme (../scoutid-keycloak-theme, branch proto/multi-account) with Docker -> ./keycloak-theme-for-kc-all-other-versions.jar
+docker compose up -d --build        # project name: scoutid-proto
+python3 proto/e2e_test.py           # HTTP-level checks (Python 3 stdlib only), after Keycloak and the config import are up
+node proto/browser-test.mjs         # clicks through the flows in Chromium, screenshots in proto/shots/ (see the header of the file)
 docker compose down -v              # tear down
 ```
 
 Keycloak takes 1-3 minutes to start (`start-dev` re-augments on every container start);
-`keycloak-config` imports the realms afterwards. After changing provider code, rerun
-`proto/build-provider.sh` and `docker compose restart keycloak`.
-To use the released provider jar instead, switch the volume line in `docker-compose.yml`.
+`keycloak-config` imports the realms afterwards. After changing provider or theme code, rebuild the
+jar and `docker compose restart keycloak`.
 `SCOUTNET_BASE_URL=https://scoutnet.se docker compose up` talks to the real Scoutnet again.
 
-Port 8080 must be free (Keycloak's issuer is `http://localhost:8080`, also for the container itself).
+Ports: Keycloak listens on `KEYCLOAK_PORT` (default 8180, https `KEYCLOAK_HTTPS_PORT` 8543) **inside and outside**
+the container, because its issuer (`http://localhost:$KEYCLOAK_PORT`) must be the same for the browser and for
+Keycloak itself (the fake e-ID realms are OIDC providers reached through it). Export both variables to change them;
+the demo sites, config import and test scripts read `KEYCLOAK_PORT`. The demo sites (8081, 8082) and the mock
+Scoutnet (8091) have fixed ports.
 
 ## URLs
 
 | What | URL |
 |---|---|
-| Keycloak (admin / admin) | http://localhost:8080 (https 8443) |
-| Familjeportalen (client `familjeportalen`, account chooser) | http://localhost:8081 |
-| Ledarportalen (client `ledarportalen`, self only) | http://localhost:8082 |
+| Keycloak (admin / admin) | http://localhost:8180 (https 8543) |
+| Familjeportalen (client `familjeportalen`, flow "ScoutID account chooser") | http://localhost:8081 |
+| Ledarportalen (client `ledarportalen`, flow "ScoutID self only") | http://localhost:8082 |
 | Mock Scoutnet admin page / API | http://localhost:8091 |
-| Fake e-ID realms | `http://localhost:8080/realms/fake-bankid`, `.../fake-freja` |
+| Fake e-ID realms | `http://localhost:8180/realms/fake-bankid`, `.../fake-freja` |
 
-Local dev realm is `master`. IdP aliases in it: `bankid`, `freja`
-(broker endpoint `/realms/master/broker/{alias}/endpoint`).
+Local dev realm is `master` (its browser flow is "ScoutID self only", so the account console gets the chooser too).
+IdP aliases in it: `bankid`, `freja` (broker endpoint `/realms/master/broker/{alias}/endpoint`).
 
 ## Fixtures (mock Scoutnet)
 
@@ -49,11 +53,10 @@ Personnummer are deliberately invalid: born "1900" with a wrong Luhn check digit
 | Förälder C | (9100003) | 190001030003 | `losenC` | **no** until made member in the admin page | Barn 3 | Beta |
 | Ledare D | 9100004 | 190001040004 | `losenD` | yes, leader | none | Beta, troop leader, group_leader |
 | Barn 1 | 9100005 | 190001050005 | `losenBarn1` | yes, 11 | | Alfa |
-| Barn 2 | 9100006 | 190001060006 | `losenBarn2` | yes, 18 minus 30 days | | Alfa |
+| Barn 2 | 9100006 | 190001060006 | `losenBarn2` | yes, 14 | | Alfa |
 | Barn 3 | 9100007 | 190001070007 | `losenBarn3` | yes, 9 | | Beta |
 
 Emails are `forelder.a@example.test`, `ledare.d@example.test`, `barn.1@example.test` etc.
-Barn 2's birth date: set `BARN2_DOB` in the compose file, or change it live in the admin page.
 Fixture state is in memory; "Återställ allt" (or restarting the container) restores it.
 
 Persistent Scoutnet tokens are only issued when the provider sends `app_id`, i.e. when
@@ -76,18 +79,17 @@ Public clients, auth code + PKCE against `master`. Buttons: **Logga in**, **Byt 
 `account_selection_required` / `login_required`), **Logga ut** (RP-initiated logout with
 `id_token_hint`). Decoded ID and access token are shown; `sub`, `preferred_username`, `act`,
 `scoutid_relation` are highlighted and listed as missing when absent.
-Both clients are bound to "ScoutID browser login" for now; see the TODO in
-`keycloak-config/04-clients.yaml` for where to point them at the new flows.
+The demo sites use no session iframe (keycloak-js `checkLoginIframe: false` equivalent): with several accounts
+in one browser `KEYCLOAK_SESSION` only follows the last used account, so the iframe would flap (spike report).
 
 ## Demo controls (mock Scoutnet admin page, http://localhost:8091)
 
 - Make Förälder C a member (late membership)
 - Revoke a person's tokens (their persistent token fails at `refresh_token` -> "reconnect needed")
-- Change a birth date (age rule)
 - Toggle the invented link endpoint, reset all fixtures
 
 Same as curl: `POST /admin/make-member/forelder-c`, `POST /admin/revoke-tokens/barn-2`,
-`POST /admin/set-dob/barn-2 {"dob":"2008-06-01"}`, `POST /admin/link-endpoint {"enabled":true}`,
+`POST /admin/link-endpoint {"enabled":true}`,
 `POST /admin/reset`, `GET /admin/state`.
 
 ## Invented link endpoint (does NOT exist in real Scoutnet)

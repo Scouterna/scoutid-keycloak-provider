@@ -1,5 +1,5 @@
 # Compose project name for the multi-account prototype environment (see proto/README.md).
-name: scoutid-proto-env
+name: scoutid-proto
 
 services:
   keycloak:
@@ -12,12 +12,15 @@ services:
       KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/certs/keycloak.cert.pem
       # Prototype: talk to the mock Scoutnet. Set to https://scoutnet.se for the real one.
       SCOUTNET_BASE_URL: ${SCOUTNET_BASE_URL:-http://mock-scoutnet:8080}
-      # Issuer is http://localhost:8080 for browser AND for Keycloak itself (inside the container
-      # localhost:8080 is Keycloak), so the fake e-ID realms work as OIDC identity providers.
-      KC_HOSTNAME: http://localhost:8080
+      # The issuer must be identical for the browser and for Keycloak itself (the fake e-ID realms are
+      # OIDC providers reached through it), so Keycloak listens on the same port inside the container
+      # as the one published on the host.
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8180}
+      KC_HTTP_PORT: ${KEYCLOAK_PORT:-8180}
+      KC_HTTPS_PORT: ${KEYCLOAK_HTTPS_PORT:-8543}
     ports:
-      - "8080:8080"
-      - "8443:8443"
+      - "${KEYCLOAK_PORT:-8180}:${KEYCLOAK_PORT:-8180}"
+      - "${KEYCLOAK_HTTPS_PORT:-8543}:${KEYCLOAK_HTTPS_PORT:-8543}"
     command:
       - start-dev
     user: "0"
@@ -32,7 +35,7 @@ services:
     depends_on:
       - mock-scoutnet
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/8080 && printf 'GET /realms/master HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && timeout 2 cat <&3 | head -1 | grep -q '200 OK'"]
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/${KEYCLOAK_PORT:-8180} && printf 'GET /realms/master HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && timeout 2 cat <&3 | head -1 | grep -q '200 OK'"]
       interval: 10s
       timeout: 5s
       retries: 18
@@ -44,7 +47,9 @@ services:
       keycloak:
         condition: service_healthy
     environment:
-      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_URL: http://keycloak:${KEYCLOAK_PORT:-8180}
+      KEYCLOAK_PORT: ${KEYCLOAK_PORT:-8180}
+      IMPORT_VARSUBSTITUTION_ENABLED: "true"   # $(env:KEYCLOAK_PORT:-8180) in the fake e-ID IdP files
       KEYCLOAK_USER: admin
       KEYCLOAK_PASSWORD: admin
       KEYCLOAK_AVAILABILITYCHECK_ENABLED: "false"
@@ -58,17 +63,18 @@ services:
     environment:
       LINK_ENDPOINT_ENABLED: "false"        # the invented future link endpoint; also toggleable at runtime
       LINK_SERVICE_TOKEN: mock-service-token
-      # BARN2_DOB: "2008-01-31"             # override Barn 2's birth date (default: 18 years minus 30 days)
     ports:
       - "8091:8080"
 
   demo-sites:
     image: nginx:alpine
+    environment:
+      KEYCLOAK_PORT: ${KEYCLOAK_PORT:-8180}
     ports:
       - "8081:8081"   # Familjeportalen
       - "8082:8082"   # Ledarportalen
     volumes:
-      - ./proto/demo-sites/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./proto/demo-sites/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./proto/demo-sites:/srv:ro
 
 volumes:

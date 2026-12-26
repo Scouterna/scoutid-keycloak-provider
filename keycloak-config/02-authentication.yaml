@@ -21,6 +21,40 @@ authenticationFlows:
         requirement: ALTERNATIVE
         priority: 20
 
+  # Multi-account flows (docs/multi-account-login-plan.md). Both pick an account from the ScoutID device
+  # cookie and otherwise show the Scoutnet password form, which creates a separate session per account.
+  - alias: "ScoutID self only"
+    description: "Only accounts logged in as themselves (never a guardian session)"
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticatorFlow: false
+        authenticator: scoutid-account-chooser
+        requirement: ALTERNATIVE
+        priority: 10
+        authenticatorConfig: scoutid-self-only
+      - authenticatorFlow: false
+        authenticator: scoutid-password-account
+        requirement: ALTERNATIVE
+        priority: 20
+
+  - alias: "ScoutID account chooser"
+    description: "Every account in the browser, including guardian-linked children"
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticatorFlow: false
+        authenticator: scoutid-account-chooser
+        requirement: ALTERNATIVE
+        priority: 10
+        authenticatorConfig: scoutid-account-chooser
+      - authenticatorFlow: false
+        authenticator: scoutid-password-account
+        requirement: ALTERNATIVE
+        priority: 20
+
   # Integration test support only — not bound to any production client.
   # Enables ROPC (direct grant) so KeycloakClaimsIT can obtain tokens without a browser.
   - alias: "ScoutID direct grant"
@@ -38,5 +72,14 @@ authenticatorConfig:
   - alias: scoutid-cookie-config
     config:
       scoutnet.fetch.interval.minutes: "60"
+  - alias: scoutid-self-only
+    config:
+      scoutid.chooser.mode: self_only
+      scoutnet.fetch.interval.minutes: "0"
+  - alias: scoutid-account-chooser
+    config:
+      scoutid.chooser.mode: account_chooser
+      scoutnet.fetch.interval.minutes: "0"
 
-browserFlow: "ScoutID browser login"
+# Self only is the realm default: the account console and every client without a flow override get it.
+browserFlow: "ScoutID self only"

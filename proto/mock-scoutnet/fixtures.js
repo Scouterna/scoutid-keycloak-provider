@@ -2,7 +2,7 @@
 //
 // Personnummer: 12 digits, born "1900-01-0x" with a deliberately WRONG Luhn check digit,
 // so they can never collide with a real person. Dates of birth shown by the profile API
-// are separate (children get dates relative to today so ages stay right).
+// are separate (children get dates relative to today so ages stay right; there is no age rule in the prototype).
 
 function yearsAgo(years, extraDays = 0) {
   const d = new Date();
@@ -15,9 +15,6 @@ const GROUPS = {
   999: { name: 'Testkåren Alfa', troops: { 5001: 'Spårarna', 5002: 'Upptäckarna' } },
   998: { name: 'Testkåren Beta', troops: { 5101: 'Äventyrarna' } },
 };
-
-// Barn 2 is "just under 18" by default: 18 years minus 30 days. Override with BARN2_DOB.
-const BARN2_DOB = process.env.BARN2_DOB || yearsAgo(18, 30);
 
 // member: false = exists as a person but is not a Scoutnet member (cannot log in).
 function people() {
@@ -51,7 +48,7 @@ function people() {
     },
     'barn-2': {
       first: 'Barn', last: '2', pnr: '190001060006', password: 'losenBarn2',
-      email: 'barn.2@example.test', memberNo: 9100006, member: true, dob: BARN2_DOB, sex: '1',
+      email: 'barn.2@example.test', memberNo: 9100006, member: true, dob: yearsAgo(14), sex: '1',
       group: 999, troop: 5002, groupRoles: {}, troopRoles: {},
     },
     'barn-3': {

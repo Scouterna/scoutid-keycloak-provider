@@ -52,8 +52,8 @@ clients:
     standardFlowEnabled: true
     directAccessGrantsEnabled: true   # handy for curl checks
     redirectUris:
-      - "http://localhost:8080/realms/master/broker/freja/endpoint"
-      - "http://localhost:8080/realms/master/broker/freja/endpoint/*"
+      - "http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/master/broker/freja/endpoint"
+      - "http://localhost:$(env:KEYCLOAK_PORT:-8180)/realms/master/broker/freja/endpoint/*"
     defaultClientScopes: [profile, email, personnummer]
 
 users:

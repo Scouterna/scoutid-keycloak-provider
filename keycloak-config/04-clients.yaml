@@ -57,9 +57,6 @@ clients:
 
   # ---- Prototype demo websites (see proto/README.md) ----------------------------------
   # Public clients, auth code + PKCE. No consent screen.
-  # TODO(prototype): the browser binding below is the current "ScoutID browser login" flow.
-  #   Point Familjeportalen at the new account-chooser flow and Ledarportalen at the
-  #   self-only flow once those exist.
   - clientId: familjeportalen
     name: Familjeportalen
     description: "Demo website for the account-chooser flow (guardians may act as children)"
@@ -75,7 +72,7 @@ clients:
       pkce.code.challenge.method: S256
       post.logout.redirect.uris: "http://localhost:8081/*"
     authenticationFlowBindingOverrides:
-      browser: "ScoutID browser login"   # TODO: account-chooser flow
+      browser: "ScoutID account chooser"
     defaultClientScopes:
       - profile
       - email
@@ -97,7 +94,7 @@ clients:
       pkce.code.challenge.method: S256
       post.logout.redirect.uris: "http://localhost:8082/*"
     authenticationFlowBindingOverrides:
-      browser: "ScoutID browser login"   # TODO: self-only flow
+      browser: "ScoutID self only"
     defaultClientScopes:
       - profile
       - email
