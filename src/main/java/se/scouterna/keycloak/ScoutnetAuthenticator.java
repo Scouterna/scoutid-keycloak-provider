@@ -5,6 +5,7 @@ import org.jboss.logging.Logger;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.Authenticator;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -42,7 +43,7 @@ public class ScoutnetAuthenticator implements Authenticator {
             action(context);
         } else {
             log.debug("Displaying login form for Scoutnet authentication.");
-            context.challenge(context.form().createLoginUsernamePassword());
+            context.challenge(loginForm(context).createLoginUsernamePassword());
         }
     }
 
@@ -136,6 +137,11 @@ public class ScoutnetAuthenticator implements Authenticator {
         context.success();
     }
 
+    /** The form builder for the password page; subclasses add page attributes. */
+    protected LoginFormsProvider loginForm(AuthenticationFlowContext context) {
+        return context.form();
+    }
+
     /**
      * Hook called after Scoutnet accepted the credentials and the user is set on the context,
      * just before {@code context.success()}. Subclasses (multi-account login) use it to attach
@@ -148,7 +154,7 @@ public class ScoutnetAuthenticator implements Authenticator {
         log.warnf("[%s] Authentication failed for user %s: %s", correlationId, logUsername, messageKey);
         context.getEvent().user(logUsername).error("invalid_grant");
         context.failureChallenge(AuthenticationFlowError.INVALID_CREDENTIALS,
-            context.form().setError(messageKey).createLoginUsernamePassword());
+            loginForm(context).setError(messageKey).createLoginUsernamePassword());
     }
 
     private String safeLogUsername(String username, boolean isPersonnummer) {

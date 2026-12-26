@@ -1,6 +1,5 @@
 package se.scouterna.keycloak.chooser;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
@@ -39,22 +38,24 @@ import java.util.UUID;
  * ({@link AccountSelector}). The chosen account's own Keycloak user session is attached with
  * {@code context.attachUserSession(...)}, so tokens, refresh and mappers work unchanged.
  *
- * Template data contract: see {@link #buildTemplateData}.
+ * Template data contract: see {@link #render}.
  */
 public class AccountChooserAuthenticator implements Authenticator {
 
     private static final Logger log = Logger.getLogger(AccountChooserAuthenticator.class);
-    private static final ObjectMapper JSON = new ObjectMapper();
 
-    public static final String FIELD_ACTION = "scoutid_action";
-    public static final String FIELD_ACCOUNT = "scoutid_account";
-    public static final String ACTION_SELECT = "select";
-    public static final String ACTION_CONTINUE = "continue";
+    /** Form fields and values of the theme's account-chooser.ftl (src/login/multiAccount.ts in the theme). */
+    public static final String FIELD_SELECTED_ACCOUNT = "selectedAccount";
+    public static final String FIELD_ACTION = "action";
     public static final String ACTION_ADD = "add";
-    public static final String ACTION_LOGOUT_ALL = "logout_all";
+    public static final String ACTION_LOGOUT_ALL = "logoutAll";
 
-    public static final String TEMPLATE_CHOOSER = "scoutid-chooser.ftl";
-    public static final String TEMPLATE_CONTINUE = "scoutid-continue.ftl";
+    public static final String TEMPLATE = "account-chooser.ftl";
+
+    /** Auth note: the password form was opened from the chooser, so it offers a way back. */
+    public static final String NOTE_FROM_CHOOSER = "scoutid.from.chooser";
+    /** Auth note: login name to prefill on the password form (account whose token died). */
+    public static final String NOTE_RECONNECT_USERNAME = "scoutid.reconnect.username";
 
     /** Session note: how this user session was authenticated (for later mappers). */
     public static final String NOTE_AUTH_METHOD = "scoutid_auth_method";
@@ -106,20 +107,16 @@ public class AccountChooserAuthenticator implements Authenticator {
 
         switch (d.outcome()) {
             case SILENT -> {
-                Live l = live.stream().filter(x -> x.account.sessionId().equals(d.sessionId())).findFirst().orElseThrow();
+                Live l = find(live, d.sessionId());
                 if (!attach(context, store, data, l)) {
-                    // Stored Scoutnet token no longer works. Phase 1: fall back to the password form.
+                    // Stored Scoutnet token no longer works: that account's password form
+                    // (login_required under prompt=none).
+                    authSession.setAuthNote(NOTE_RECONNECT_USERNAME, loginName(l.userSession.getUser()));
                     context.attempted();
                 }
             }
-            case CONTINUE_AS -> {
-                Live l = live.stream().filter(x -> x.account.sessionId().equals(d.sessionId())).findFirst().orElseThrow();
-                context.challenge(render(context, TEMPLATE_CONTINUE, "continue", mode, live, l.key()));
-            }
-            case CHOOSER -> {
-                String pre = d.preselectedSessionId() == null ? null : accountKey(d.preselectedSessionId());
-                context.challenge(render(context, TEMPLATE_CHOOSER, "chooser", mode, live, pre));
-            }
+            case CONTINUE_AS -> context.challenge(render(context, mode, live, true));
+            case CHOOSER -> context.challenge(render(context, mode, live, false));
             case LOGIN -> context.attempted();
             case ACCOUNT_SELECTION_REQUIRED -> {
                 // Throwing an AuthenticationFlowException does NOT work here: DefaultAuthenticationFlow
@@ -142,15 +139,16 @@ public class AccountChooserAuthenticator implements Authenticator {
         ChooserMode mode = mode(context);
         MultivaluedMap<String, String> form = context.getHttpRequest().getDecodedFormParameters();
         String action = form.getFirst(FIELD_ACTION);
-        String key = form.getFirst(FIELD_ACCOUNT);
+        String key = form.getFirst(FIELD_SELECTED_ACCOUNT);
 
         DeviceCookieStore store = new DeviceCookieStore(session, realm);
         DeviceCookieData data = store.read();
         List<Live> live = resolveLive(session, realm, data, mode);
+        pruneAndSave(store, data, live);
 
         if (ACTION_ADD.equals(action)) {
             // "Lägg till konto": go to the password form. Existing sessions stay untouched.
-            pruneAndSave(store, data, live);
+            context.getAuthenticationSession().setAuthNote(NOTE_FROM_CHOOSER, "true");
             context.attempted();
             return;
         }
@@ -168,14 +166,16 @@ public class AccountChooserAuthenticator implements Authenticator {
             context.attempted();
             return;
         }
-        if ((ACTION_SELECT.equals(action) || ACTION_CONTINUE.equals(action)) && key != null) {
-            Live chosen = live.stream().filter(l -> l.key().equals(key)).findFirst().orElse(null);
-            if (chosen != null && chosen.eligible.eligible()) {
-                pruneAndSave(store, data, live);
-                if (attach(context, store, data, chosen)) return;
-                context.attempted(); // token dead: password form
-                return;
-            }
+        // "addChild" (guardian linking) arrives in a later phase and is not offered yet.
+        Live chosen = key == null ? null : live.stream().filter(l -> l.key().equals(key)).findFirst().orElse(null);
+        if (chosen != null && chosen.eligible.eligible()) {
+            if (attach(context, store, data, chosen)) return;
+            // Stored token is dead: the same account's password login renews it (and reuses its session).
+            AuthenticationSessionModel as = context.getAuthenticationSession();
+            as.setAuthNote(NOTE_FROM_CHOOSER, "true");
+            as.setAuthNote(NOTE_RECONNECT_USERNAME, loginName(chosen.userSession.getUser()));
+            context.attempted();
+            return;
         }
         // Unknown action or the session died meanwhile: show the page again.
         authenticate(context);
@@ -220,101 +220,66 @@ public class AccountChooserAuthenticator implements Authenticator {
         if (changed) store.write(data);
     }
 
-    private Response render(AuthenticationFlowContext context, String template, String view, ChooserMode mode,
-                            List<Live> live, String preselectedKey) {
-        Map<String, Object> model = buildTemplateData(context, view, mode, live, preselectedKey);
-        String json;
-        try {
-            json = JSON.writeValueAsString(model);
-        } catch (Exception e) {
-            json = "{}";
-        }
-        return context.form()
-            .setAttribute("scoutid", model)
-            .setAttribute("scoutidJson", json)
-            .createForm(template);
+    private static Live find(List<Live> live, String sessionId) {
+        return live.stream().filter(x -> x.account.sessionId().equals(sessionId)).findFirst().orElseThrow();
     }
 
     /**
-     * Data contract for the templates / the Keycloakify theme (FreeMarker attribute {@code scoutid},
-     * and the same content as a JSON string in {@code scoutidJson}):
+     * Renders the theme page {@code account-chooser.ftl}. Attributes (names and values from the theme's
+     * {@code multiAccount.ts}, {@code AccountChooserContext}):
      * <pre>
-     * {
-     *   "view":          "chooser" | "continue",
-     *   "mode":          "self_only" | "account_chooser",
-     *   "serviceName":   client display name (falls back to clientId),
-     *   "singleAccount": true when exactly one account is shown (the "Fortsätt som" view),
-     *   "preselected":   account key to highlight, or null,
-     *   "fields":        { "action": "scoutid_action", "account": "scoutid_account",
-     *                      "actions": {"select","continue","add","logout_all"} },
-     *   "accounts": [ {
-     *       "key":              opaque, stable per session; value of the "scoutid_account" field,
-     *       "displayName":      "Förnamn Efternamn",
-     *       "memberNo":         Scoutnet member number or null,
-     *       "primaryGroup":     primary group name or null,
-     *       "eligible":         false => render greyed out and do not allow selection,
-     *       "ineligibleReason": null | "not_available_here",
-     *       "badge":            "signed_in" (password) | "via_eid" | "guardian",
-     *       "preselected":      boolean,
-     *       "lastUsed":         boolean, true for the account in KEYCLOAK_IDENTITY (informational only)
-     *   } ]
-     * }
+     * serviceName   client display name (falls back to clientId)
+     * mode          "self" | "chooser"
+     * singleAccount true: show "Fortsätt som {name}" (the theme checks that exactly one account is eligible)
+     * canAddChild   false until guardian linking exists (Phase 2)
+     * accounts[]    key (opaque), displayName, memberNo, primaryGroup,
+     *               badge "loggedIn" | "eid" | "guardian", eligible, ineligibleReason "notAvailableHere",
+     *               needsReconnect (stored Scoutnet token dead: the card leads to that account's password login)
      * </pre>
-     * Forms POST to {@code url.loginAction} with {@code scoutid_action} (+ {@code scoutid_account}
-     * for select/continue).
+     * Forms POST to {@code url.loginAction} with {@code selectedAccount} or {@code action}=add|logoutAll.
      */
-    Map<String, Object> buildTemplateData(AuthenticationFlowContext context, String view, ChooserMode mode,
-                                          List<Live> live, String preselectedKey) {
+    private Response render(AuthenticationFlowContext context, ChooserMode mode, List<Live> live, boolean single) {
         ClientModel client = context.getAuthenticationSession().getClient();
-        String lastUsedSid = lastUsedSessionId(context);
         List<Map<String, Object>> accounts = new ArrayList<>();
+        boolean needsReconnect = false;
         for (Live l : live) {
-            if ("continue".equals(view) && !l.key().equals(preselectedKey)) continue;
             UserModel u = l.userSession.getUser();
+            boolean reconnect = l.eligible.eligible() && !refresher.refreshProfileIfNeeded(
+                context, u, l.userSession.isRememberMe(), UUID.randomUUID().toString().substring(0, 8));
+            needsReconnect |= reconnect;
             Map<String, Object> a = new LinkedHashMap<>();
             a.put("key", l.key());
             a.put("displayName", displayName(u));
             a.put("memberNo", u.getFirstAttribute("scoutnet_member_no"));
             a.put("primaryGroup", u.getFirstAttribute("primary_group_name"));
+            a.put("badge", badge(l.account.method()));
             a.put("eligible", l.eligible.eligible());
             a.put("ineligibleReason", l.eligible.reason());
-            a.put("badge", badge(l.account.method()));
-            a.put("preselected", l.key().equals(preselectedKey));
-            a.put("lastUsed", l.account.sessionId().equals(lastUsedSid));
+            a.put("needsReconnect", reconnect);
             accounts.add(a);
         }
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("view", view);
-        m.put("mode", mode.id());
-        m.put("serviceName", client.getName() != null && !client.getName().isBlank() ? client.getName() : client.getClientId());
-        m.put("singleAccount", "continue".equals(view));
-        m.put("preselected", preselectedKey);
-        Map<String, Object> fields = new LinkedHashMap<>();
-        fields.put("action", FIELD_ACTION);
-        fields.put("account", FIELD_ACCOUNT);
-        fields.put("actions", List.of(ACTION_SELECT, ACTION_CONTINUE, ACTION_ADD, ACTION_LOGOUT_ALL));
-        m.put("fields", fields);
-        m.put("accounts", accounts);
-        return m;
-    }
-
-    /** Informational only. Never used for selection. */
-    private String lastUsedSessionId(AuthenticationFlowContext context) {
-        try {
-            AuthenticationManager.AuthResult r = AuthenticationManager.authenticateIdentityCookie(
-                context.getSession(), context.getRealm(), true);
-            return r == null ? null : r.session().getId();
-        } catch (Exception e) {
-            return null;
-        }
+        String serviceName = client.getName() != null && !client.getName().isBlank() ? client.getName() : client.getClientId();
+        return context.form()
+            .setAttribute("serviceName", serviceName)
+            .setAttribute("mode", mode == ChooserMode.SELF_ONLY ? "self" : "chooser")
+            .setAttribute("singleAccount", single && !needsReconnect)
+            .setAttribute("canAddChild", false)
+            .setAttribute("accounts", accounts)
+            .createForm(TEMPLATE);
     }
 
     static String badge(AuthMethod m) {
         return switch (m) {
-            case PASSWORD -> "signed_in";
-            case BANKID_SELF -> "via_eid";
+            case PASSWORD -> "loggedIn";
+            case BANKID_SELF -> "eid";
             case BANKID_GUARDIAN -> "guardian";
         };
+    }
+
+    /** What the user types on the password form: the Scoutnet member number. */
+    static String loginName(UserModel u) {
+        String memberNo = u.getFirstAttribute("scoutnet_member_no");
+        return memberNo != null ? memberNo : u.getUsername();
     }
 
     static String displayName(UserModel u) {

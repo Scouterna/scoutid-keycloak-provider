@@ -28,13 +28,13 @@ public final class AccountSelector {
         ACCOUNT_SELECTION_REQUIRED
     }
 
-    public record Decision(Outcome outcome, String sessionId, String preselectedSessionId) {
+    public record Decision(Outcome outcome, String sessionId) {
         static Decision of(Outcome o) {
-            return new Decision(o, null, null);
+            return new Decision(o, null);
         }
 
         static Decision of(Outcome o, String sid) {
-            return new Decision(o, sid, null);
+            return new Decision(o, sid);
         }
     }
 
@@ -64,8 +64,7 @@ public final class AccountSelector {
 
         if (prompts.contains("select_account") && !passive) {
             if (live.isEmpty()) return Decision.of(Outcome.LOGIN); // F1: never an empty chooser
-            String pre = hinted != null ? hinted.sessionId() : null;
-            return new Decision(Outcome.CHOOSER, null, pre);
+            return Decision.of(Outcome.CHOOSER);
         }
 
         // An explicit login_hint from the client beats the stored binding.

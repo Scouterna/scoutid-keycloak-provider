@@ -12,7 +12,7 @@ package se.scouterna.keycloak.chooser;
 public interface AccountEligibility {
 
     /** Reason key shown to the user for a greyed-out account. */
-    String REASON_NOT_AVAILABLE_HERE = "not_available_here";
+    String REASON_NOT_AVAILABLE_HERE = "notAvailableHere";
 
     Result check(ChooserMode mode, AuthMethod method);
 

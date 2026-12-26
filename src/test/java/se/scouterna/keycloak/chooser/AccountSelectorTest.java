@@ -118,13 +118,6 @@ class AccountSelectorTest {
     }
 
     @Test
-    void loginHintPreselectsInChooserForSelectAccount() {
-        Decision d = AccountSelector.decide(List.of(c("a"), hint("b")), null, "select_account");
-        assertEquals(Outcome.CHOOSER, d.outcome());
-        assertEquals("b", d.preselectedSessionId());
-    }
-
-    @Test
     void promptLoginForcesPasswordForm() {
         assertEquals(Outcome.LOGIN, AccountSelector.decide(List.of(c("a")), "a", "login").outcome());
     }

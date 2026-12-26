@@ -1,11 +1,16 @@
 package se.scouterna.keycloak.chooser;
 
+import jakarta.ws.rs.core.MultivaluedHashMap;
+import jakarta.ws.rs.core.MultivaluedMap;
 import org.keycloak.authentication.AuthenticationFlowContext;
+import org.keycloak.authentication.AuthenticationProcessor;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.models.utils.KeycloakModelUtils;
+import org.keycloak.services.Urls;
 import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import se.scouterna.keycloak.ScoutnetAuthenticator;
@@ -25,6 +30,30 @@ import se.scouterna.keycloak.ScoutnetAuthenticator;
  * reused (one session per account), and its method is refreshed to "password".
  */
 public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
+
+    /**
+     * Opened from the chooser ("Lägg till konto", or an account whose token died): offers a way back
+     * (the theme's {@code addAccountBackUrl} on login.ftl) and prefills the account to renew.
+     */
+    @Override
+    protected LoginFormsProvider loginForm(AuthenticationFlowContext context) {
+        LoginFormsProvider form = super.loginForm(context);
+        AuthenticationSessionModel authSession = context.getAuthenticationSession();
+        if ("true".equals(authSession.getAuthNote(AccountChooserAuthenticator.NOTE_FROM_CHOOSER))) {
+            // Like url.loginRestartFlowUrl, but skip_logout=true: the default restart would end the session in
+            // KEYCLOAK_IDENTITY. Restarting runs the flow again, which shows the chooser.
+            form.setAttribute("addAccountBackUrl", Urls.realmLoginRestartPage(
+                context.getUriInfo().getBaseUri(), context.getRealm().getName(), authSession.getClient().getClientId(),
+                authSession.getTabId(), AuthenticationProcessor.getClientData(context.getSession(), authSession), true).toString());
+        }
+        String username = authSession.getAuthNote(AccountChooserAuthenticator.NOTE_RECONNECT_USERNAME);
+        if (username != null) {
+            MultivaluedMap<String, String> prefill = new MultivaluedHashMap<>();
+            prefill.putSingle("username", username);
+            form.setFormData(prefill);
+        }
+        return form;
+    }
 
     @Override
     protected void onCredentialsAccepted(AuthenticationFlowContext context, UserModel user, boolean rememberMe) {
