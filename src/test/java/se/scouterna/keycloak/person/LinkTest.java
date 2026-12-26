@@ -57,4 +57,17 @@ class LinkTest {
         assertEquals(List.of("2"), m.links().stream().map(Link::memberNo).toList());
         assertEquals(1, m.removed().size());
     }
+
+    @Test
+    void aTypeChangeRemovesTheOldLinkSoItsSessionsEnd() {
+        Link.Merge m = Link.merge(List.of(link(GUARDIAN, "2", SCOUTNET, T1)), List.of(link(SELF, "2", SCOUTNET, T2)));
+        assertEquals(List.of(GUARDIAN), m.removed().stream().map(Link::type).toList());
+        assertEquals(List.of(SELF), m.added().stream().map(Link::type).toList());
+    }
+
+    @Test
+    void memberNumbersAreDigitsOnly() {
+        assertThrows(IllegalArgumentException.class, () -> link(GUARDIAN, "1|self", MANUAL, T1));
+        assertNull(Link.decode("guardian|12x|manual|2026-01-01T00:00:00Z"));
+    }
 }

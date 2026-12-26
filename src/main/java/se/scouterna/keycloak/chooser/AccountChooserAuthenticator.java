@@ -1,14 +1,11 @@
 package se.scouterna.keycloak.chooser;
 
 import jakarta.ws.rs.core.MultivaluedMap;
-import jakarta.ws.rs.core.Response;
 import org.jboss.logging.Logger;
-import org.keycloak.OAuth2Constants;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationProcessor;
 import org.keycloak.authentication.Authenticator;
 import org.keycloak.models.AuthenticatorConfigModel;
-import org.keycloak.models.ClientModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -22,28 +19,21 @@ import se.scouterna.keycloak.person.Audit;
 import se.scouterna.keycloak.person.LinkedAccountsPage;
 import se.scouterna.keycloak.person.PersonUsers;
 
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.UUID;
 
 /**
- * Replaces ScoutnetCookieAuthenticator's role in the multi-account flows.
+ * The account chooser step of the multi-account flows.
  *
- * It never looks at KEYCLOAK_IDENTITY (that cookie only means "last used account"). Instead it
- * reads the signed ScoutID device cookie, builds the account list ({@link AccountList}: live member sessions plus
- * the links of live person sessions), applies the method filter ({@link AccountEligibility}), and applies the
- * selection rules ({@link AccountSelector}). The chosen account's own Keycloak user session is attached with
- * {@code context.attachUserSession(...)}, so tokens, refresh and mappers work unchanged. A link that has no session
- * yet gets one when it is chosen ({@link PersonSession#openLinked}).
+ * It never looks at KEYCLOAK_IDENTITY (that cookie only means "last used account"). Instead it reads the signed
+ * ScoutID device cookie, builds the account list ({@link AccountList}: live member sessions plus the links of live
+ * person sessions), and applies the selection rules ({@link AccountSelector}). The chosen account's own Keycloak user
+ * session is attached with {@code context.attachUserSession(...)}, so tokens, refresh and mappers work unchanged. A link
+ * that has no session yet gets one when it is chosen ({@link PersonSession#openLinked}).
  *
- * Template data contract: see {@link #render}.
+ * {@link #attach} is the one place a session is attached, and it refuses anything {@link AccountEligibility} does not allow.
+ * What is shown: {@link ChooserPage}.
  */
 public class AccountChooserAuthenticator implements Authenticator {
 
@@ -56,68 +46,68 @@ public class AccountChooserAuthenticator implements Authenticator {
     public static final String ACTION_ADD_CHILD = "addChild";
     public static final String ACTION_LOGOUT_ALL = "logoutAll";
 
-    public static final String TEMPLATE = "account-chooser.ftl";
-
     /** Auth note: the password form was opened from the chooser, so it offers a way back. */
     public static final String NOTE_FROM_CHOOSER = "scoutid.from.chooser";
     /** Auth note: login name to prefill on the password form (account whose token died). */
     public static final String NOTE_RECONNECT_USERNAME = "scoutid.reconnect.username";
     /** Auth note: user id of the person whose linked accounts pages are open. */
     private static final String NOTE_PERSON = "scoutid.page.person";
+    /** The client scope that guarantees {@code scoutid_relation} and {@code act} in the tokens. */
+    static final String DELEGATION_SCOPE = "scoutid-delegation";
 
     private final ScoutnetCookieAuthenticator refresher = new ScoutnetCookieAuthenticator();
-    private final AccountEligibility eligibility;
 
-    public AccountChooserAuthenticator() {
-        this(AccountEligibility.DEFAULT);
-    }
+    private enum Attach { ATTACHED, RECONNECT, REFUSED }
 
-    public AccountChooserAuthenticator(AccountEligibility eligibility) {
-        this.eligibility = eligibility;
+    /** Everything one request needs: the effective mode, the device cookie and the account list built from it. */
+    private record State(ChooserMode mode, DeviceCookieStore store, DeviceCookieData data, AccountList list) {
+        static State load(AuthenticationFlowContext context) {
+            DeviceCookieStore store = new DeviceCookieStore(context.getSession(), context.getRealm());
+            DeviceCookieData data = store.read();
+            ChooserMode mode = AccountChooserAuthenticator.mode(context);
+            AccountList list = AccountList.build(AccountList.Env.of(context.getSession(), context.getRealm()), data, mode);
+            if (list.changed) store.write(data);
+            return new State(mode, store, data, list);
+        }
+
+        /** A child can only be used where guardian sessions are accepted, so only those services offer "Lägg till barn". */
+        boolean canAddChild() {
+            return mode == ChooserMode.ACCOUNT_CHOOSER && list.guardianCreator(null) != null;
+        }
     }
 
     // ------------------------------------------------------------------ authenticate
 
     @Override
     public void authenticate(AuthenticationFlowContext context) {
-        KeycloakSession session = context.getSession();
-        RealmModel realm = context.getRealm();
         AuthenticationSessionModel authSession = context.getAuthenticationSession();
-        ChooserMode mode = mode(context);
-
         // prompt and login_hint are stored as client notes by Keycloak's AuthorizationEndpoint.
         String prompt = authSession.getClientNote(OIDCLoginProtocol.PROMPT_PARAM);
         String loginHint = authSession.getClientNote(OIDCLoginProtocol.LOGIN_HINT_PARAM);
-        String clientId = authSession.getClient().getClientId();
-        log.debugf("chooser: client=%s mode=%s prompt=%s login_hint=%s", clientId, mode, prompt, loginHint);
-
-        DeviceCookieStore store = new DeviceCookieStore(session, realm);
-        DeviceCookieData data = store.read();
-        AccountList list = AccountList.build(session, realm, data, mode, eligibility);
-        if (list.changed) store.write(data);
+        State s = State.load(context);
 
         List<AccountSelector.Candidate> candidates = new ArrayList<>();
-        for (AccountList.Entry e : list.entries) {
-            candidates.add(new AccountSelector.Candidate(e.id(), e.eligible().eligible(), matchesHint(e.user(), loginHint)));
+        for (AccountList.Entry e : s.list.entries) {
+            candidates.add(new AccountSelector.Candidate(e.id(), e.eligible(), matchesHint(e.user(), loginHint)));
         }
-        AccountSelector.Decision d = AccountSelector.decide(candidates, data.bindings().get(clientId), prompt);
-        log.debugf("chooser: decision=%s session=%s accounts=%d", d.outcome(), d.sessionId(), list.entries.size());
+        AccountSelector.Decision d = AccountSelector.decide(candidates, s.data.bindings().get(authSession.getClient().getClientId()), prompt);
+        log.debugf("chooser: client=%s mode=%s prompt=%s decision=%s accounts=%d", authSession.getClient().getClientId(), s.mode, prompt, d.outcome(), s.list.entries.size());
 
         switch (d.outcome()) {
             case SILENT -> {
-                AccountList.Entry e = list.byId(d.sessionId());
-                if (!attach(context, store, data, e)) {
+                AccountList.Entry e = s.list.byId(d.sessionId());
+                if (attach(context, s, e) != Attach.ATTACHED) {
                     // Stored Scoutnet token no longer works: that account's password form (login_required under prompt=none).
                     authSession.setAuthNote(NOTE_RECONNECT_USERNAME, loginName(e.user()));
                     context.attempted();
                 }
             }
-            case CONTINUE_AS -> context.challenge(render(context, mode, list, true));
-            case CHOOSER -> context.challenge(render(context, mode, list, false));
+            case CONTINUE_AS -> context.challenge(ChooserPage.render(context, s.mode, s.list, true, s.canAddChild()));
+            case CHOOSER -> context.challenge(ChooserPage.render(context, s.mode, s.list, false, s.canAddChild()));
             // A person with no usable account yet still gets the chooser: it is where "Lägg till barn" lives.
             case LOGIN -> {
-                if (list.entries.isEmpty() && canAddChild(mode, list) && !hasPrompt(prompt, "none") && !hasPrompt(prompt, "login")) {
-                    context.challenge(render(context, mode, list, false));
+                if (s.list.entries.isEmpty() && s.canAddChild() && !hasPrompt(prompt, "none") && !hasPrompt(prompt, "login")) {
+                    context.challenge(ChooserPage.render(context, s.mode, s.list, false, true));
                 } else {
                     context.attempted();
                 }
@@ -128,15 +118,10 @@ public class AccountChooserAuthenticator implements Authenticator {
                 // then yields login_required. A challenge is turned into login_required by Keycloak's
                 // prompt=none handling unless FORWARDED_PASSIVE_LOGIN is set, in which case the
                 // challenge response is returned to the browser as is.
-                context.getAuthenticationSession().setAuthNote(AuthenticationProcessor.FORWARDED_PASSIVE_LOGIN, "true");
-                context.forceChallenge(accountSelectionRequiredResponse(context));
+                authSession.setAuthNote(AuthenticationProcessor.FORWARDED_PASSIVE_LOGIN, "true");
+                context.forceChallenge(ChooserPage.accountSelectionRequired(context));
             }
         }
-    }
-
-    /** A child can only be used where guardian sessions are accepted, so only those services offer "Lägg till barn". */
-    private static boolean canAddChild(ChooserMode mode, AccountList list) {
-        return mode == ChooserMode.ACCOUNT_CHOOSER && list.guardianCreator() != null;
     }
 
     private static boolean hasPrompt(String prompt, String value) {
@@ -147,22 +132,14 @@ public class AccountChooserAuthenticator implements Authenticator {
 
     @Override
     public void action(AuthenticationFlowContext context) {
-        KeycloakSession session = context.getSession();
-        RealmModel realm = context.getRealm();
         AuthenticationSessionModel authSession = context.getAuthenticationSession();
-        ChooserMode mode = mode(context);
         MultivaluedMap<String, String> form = context.getHttpRequest().getDecodedFormParameters();
         String action = form.getFirst(FIELD_ACTION);
-        String key = form.getFirst(FIELD_SELECTED_ACCOUNT);
-
-        DeviceCookieStore store = new DeviceCookieStore(session, realm);
-        DeviceCookieData data = store.read();
-        AccountList list = AccountList.build(session, realm, data, mode, eligibility);
-        if (list.changed) store.write(data);
+        State s = State.load(context);
 
         if (authSession.getAuthNote(LinkedAccountsPage.NOTE_PAGE) != null) {
             // On one of the linked accounts pages; the person's session and assurance are re-checked on every request.
-            PersonSession person = list.guardianCreator(authSession.getAuthNote(NOTE_PERSON));
+            PersonSession person = s.list.guardianCreator(authSession.getAuthNote(NOTE_PERSON));
             if (person != null) {
                 context.challenge(LinkedAccountsPage.handle(context, person));
                 return;
@@ -174,140 +151,101 @@ public class AccountChooserAuthenticator implements Authenticator {
             // "Lägg till konto": go to the password form. Existing sessions stay untouched.
             authSession.setAuthNote(NOTE_FROM_CHOOSER, "true");
             context.attempted();
-            return;
-        }
-        if (ACTION_ADD_CHILD.equals(action) && canAddChild(mode, list)) {
-            PersonSession person = list.guardianCreator();
+        } else if (ACTION_ADD_CHILD.equals(action) && s.canAddChild()) {
+            PersonSession person = s.list.guardianCreator(null);
             authSession.setAuthNote(NOTE_PERSON, person.user().getId());
             context.challenge(LinkedAccountsPage.show(context, person));
-            return;
-        }
-        if (ACTION_LOGOUT_ALL.equals(action)) {
-            // Person sessions are in the list too, so linked sessions end with them.
-            for (DeviceCookieData.Account a : new ArrayList<>(data.accounts())) {
-                UserSessionModel us = session.sessions().getUserSession(realm, a.sessionId());
-                if (us != null) {
-                    AuthenticationManager.backchannelLogout(session, us, true);
+        } else if (ACTION_LOGOUT_ALL.equals(action)) {
+            logoutAll(context, s);
+        } else if (s.list.byKey(form.getFirst(FIELD_SELECTED_ACCOUNT)) instanceof AccountList.Entry chosen) {
+            switch (attach(context, s, chosen)) {
+                case ATTACHED -> { }
+                case RECONNECT -> {
+                    // Stored token is dead: the same account's password login renews it (and reuses its session).
+                    authSession.setAuthNote(NOTE_FROM_CHOOSER, "true");
+                    authSession.setAuthNote(NOTE_RECONNECT_USERNAME, loginName(chosen.user()));
+                    context.attempted();
                 }
+                case REFUSED -> authenticate(context); // a forged or stale post: the page greys these out
             }
-            data.accounts().clear();
-            data.bindings().clear();
-            store.write(data);
-            new AuthenticationManager().expireIdentityCookie(session);
-            context.challenge(context.form().createForm("signed-out.ftl"));
-            return;
+        } else {
+            authenticate(context); // unknown action, or the session died meanwhile: show the page again
         }
-        AccountList.Entry chosen = list.byKey(key);
-        if (chosen != null && chosen.eligible().eligible()) {
-            if (attach(context, store, data, chosen)) return;
-            // Stored token is dead: the same account's password login renews it (and reuses its session).
-            authSession.setAuthNote(NOTE_FROM_CHOOSER, "true");
-            authSession.setAuthNote(NOTE_RECONNECT_USERNAME, loginName(chosen.user()));
-            context.attempted();
-            return;
-        }
-        if (chosen != null && chosen.person() != null) {
-            // Only reachable with a forged or stale form post: the page greys these out.
-            Audit.log(session, realm, chosen.person().user().getId(), "delegated_session_refused",
-                "member_no", String.valueOf(PersonUsers.memberNo(chosen.user())), "relation", relation(chosen.method()), "mode", mode.id());
-        }
-        // Unknown action or the session died meanwhile: show the page again.
-        authenticate(context);
     }
 
-    // ------------------------------------------------------------------ helpers
-
-    /** The stored Scoutnet token is the only thing that can say "reconnect": no token (no remember me) is fine. */
-    private boolean usable(AuthenticationFlowContext context, UserModel user, boolean rememberMe) {
-        return ScoutnetTokenCredentialProvider.getToken(user) == null
-            || refresher.refreshProfileIfNeeded(context, user, rememberMe, UUID.randomUUID().toString().substring(0, 8));
+    /** Ends every account session in this browser. Person sessions are in the cookie too, so linked sessions end with them. */
+    private static void logoutAll(AuthenticationFlowContext context, State s) {
+        KeycloakSession session = context.getSession();
+        for (DeviceCookieData.Account a : List.copyOf(s.data.accounts())) {
+            UserSessionModel us = session.sessions().getUserSession(context.getRealm(), a.sessionId());
+            if (us != null) Sessions.end(session, us);
+        }
+        s.data.accounts().clear();
+        s.data.bindings().clear();
+        s.store.write(s.data);
+        new AuthenticationManager().expireIdentityCookie(session);
+        context.challenge(context.form().createForm("signed-out.ftl"));
     }
 
-    private boolean attach(AuthenticationFlowContext context, DeviceCookieStore store, DeviceCookieData data, AccountList.Entry e) {
+    // ------------------------------------------------------------------ attach
+
+    /**
+     * Attaches the account's session to this login (opening it first if it is a link not used yet).
+     * REFUSED: not eligible for this service (audited when it was reached through a person). RECONNECT: Scoutnet refused
+     * the stored token (and the refresh); the account is flagged so the chooser shows it as "reconnect" without asking again.
+     * An outage at Scoutnet is neither: the session is kept and used as it is.
+     */
+    private Attach attach(AuthenticationFlowContext context, State s, AccountList.Entry e) {
+        KeycloakSession session = context.getSession();
+        RealmModel realm = context.getRealm();
         UserModel user = e.user();
-        if (!usable(context, user, e.userSession() != null && e.userSession().isRememberMe())) return false;
+        if (!e.eligible()) {
+            if (e.person() != null) {
+                Audit.log(session, realm, e.person().user().getId(), "delegated_session_refused",
+                    "member_no", String.valueOf(PersonUsers.memberNo(user)), "relation", relation(e.method()), "mode", s.mode.id());
+            }
+            return Attach.REFUSED;
+        }
+        if (ScoutnetTokenCredentialProvider.getToken(user) != null) {
+            boolean rememberMe = e.userSession() != null && e.userSession().isRememberMe();
+            boolean rejected = refresher.refreshProfileIfNeeded(context, user, rememberMe, Audit.correlationId())
+                == ScoutnetCookieAuthenticator.Refresh.REJECTED;
+            if (e.userSession() != null) {
+                if (rejected) e.userSession().setNote(SessionNotes.RECONNECT, "true");
+                else e.userSession().removeNote(SessionNotes.RECONNECT);
+            }
+            if (rejected) return Attach.RECONNECT;
+        }
 
         AuthenticationSessionModel authSession = context.getAuthenticationSession();
-        KeycloakSession session = context.getSession();
         UserSessionModel us = e.userSession();
         if (us == null) {
-            us = e.person().openLinked(session, context.getRealm(), authSession, user, e.method());
-            data.addAccount(us.getId(), e.method());
-            if (e.method() == AuthMethod.BANKID_GUARDIAN) {
-                Audit.log(session, context.getRealm(), e.person().user().getId(), "guardian_session_opened", "member_no", String.valueOf(PersonUsers.memberNo(user)));
+            us = e.person().openLinked(session, realm, authSession, user, e.method());
+            s.data.addAccount(us.getId(), e.method());
+            if (e.method() == AuthMethod.LINK_GUARDIAN) {
+                Audit.log(session, realm, e.person().user().getId(), "guardian_session_opened", "member_no", String.valueOf(PersonUsers.memberNo(user)));
             }
         }
         authSession.setAuthNote(AuthenticationManager.SSO_AUTH, "true");
         authSession.setAuthNote(ScoutidCookieProvider.NOTE_KEEP_SESSIONS, "true");
+        if (e.method() == AuthMethod.LINK_GUARDIAN) authSession.setAuthNote(ScoutidCookieProvider.NOTE_GUARDIAN, "true");
         context.setUser(user);
         context.attachUserSession(us);
 
         String clientId = authSession.getClient().getClientId();
-        String previous = data.bindings().get(clientId);
+        String previous = s.data.bindings().get(clientId);
         if (!us.getId().equals(previous)) {
-            Audit.log(session, context.getRealm(), e.person() != null ? e.person().user().getId() : user.getId(), "account_chosen",
+            Audit.log(session, realm, e.person() != null ? e.person().user().getId() : user.getId(), "account_chosen",
                 "member_no", String.valueOf(PersonUsers.memberNo(user)), "relation", relation(e.method()), "previous_session", String.valueOf(previous));
         }
-        data.bind(clientId, us.getId());
-        store.write(data);
+        s.data.bind(clientId, us.getId());
+        s.store.write(s.data);
         context.success();
-        return true;
+        return Attach.ATTACHED;
     }
 
     private static String relation(AuthMethod method) {
-        return method == AuthMethod.BANKID_GUARDIAN ? "guardian" : "self";
-    }
-
-    /**
-     * Renders the theme page {@code account-chooser.ftl}. Attributes (names and values from the theme's
-     * {@code multiAccount.ts}, {@code AccountChooserContext}):
-     * <pre>
-     * serviceName   client display name (falls back to clientId)
-     * mode          "self" | "chooser"
-     * singleAccount true: show "Fortsätt som {name}" (the theme checks that exactly one account is eligible)
-     * canAddChild   true when a person whose assurance may create guardian links is logged in
-     * accounts[]    key (opaque), displayName, memberNo, primaryGroup,
-     *               badge "loggedIn" | "eid" | "guardian", eligible, ineligibleReason "notAvailableHere",
-     *               needsReconnect (stored Scoutnet token dead: the card leads to that account's password login)
-     * </pre>
-     * Forms POST to {@code url.loginAction} with {@code selectedAccount} or {@code action}=add|addChild|logoutAll.
-     */
-    private Response render(AuthenticationFlowContext context, ChooserMode mode, AccountList list, boolean single) {
-        ClientModel client = context.getAuthenticationSession().getClient();
-        List<Map<String, Object>> accounts = new ArrayList<>();
-        boolean needsReconnect = false;
-        for (AccountList.Entry e : list.entries) {
-            UserModel u = e.user();
-            boolean reconnect = e.eligible().eligible() && !usable(context, u, e.userSession() != null && e.userSession().isRememberMe());
-            needsReconnect |= reconnect;
-            Map<String, Object> a = new LinkedHashMap<>();
-            a.put("key", e.key());
-            a.put("displayName", PersonUsers.displayName(u));
-            a.put("memberNo", PersonUsers.memberNo(u));
-            a.put("primaryGroup", u.getFirstAttribute("primary_group_name"));
-            a.put("badge", badge(e.method()));
-            a.put("eligible", e.eligible().eligible());
-            a.put("ineligibleReason", e.eligible().reason());
-            a.put("needsReconnect", reconnect);
-            accounts.add(a);
-        }
-        String serviceName = client.getName() != null && !client.getName().isBlank() ? client.getName() : client.getClientId();
-        return context.form()
-            .setAttribute("serviceName", serviceName)
-            .setAttribute("mode", mode == ChooserMode.SELF_ONLY ? "self" : "chooser")
-            .setAttribute("singleAccount", single && !needsReconnect)
-            .setAttribute("canAddChild", canAddChild(mode, list))
-            .setAttribute("accounts", accounts)
-            .createForm(TEMPLATE);
-    }
-
-    static String badge(AuthMethod m) {
-        return switch (m) {
-            case PASSWORD -> "loggedIn";
-            case BANKID_SELF -> "eid";
-            case BANKID_GUARDIAN -> "guardian";
-            case PERSON -> throw new IllegalArgumentException("a person session is never shown");
-        };
+        return method == AuthMethod.LINK_GUARDIAN ? "guardian" : "self";
     }
 
     /** What the user types on the password form: the Scoutnet member number. */
@@ -325,45 +263,21 @@ public class AccountChooserAuthenticator implements Authenticator {
             || (u.getEmail() != null && h.equals(u.getEmail().toLowerCase(Locale.ROOT)));
     }
 
-    /** Opaque, stable key for a session id. Not reversible, but resolved only against the signed cookie. */
-    static String accountKey(String sessionId) {
-        try {
-            byte[] h = MessageDigest.getInstance("SHA-256").digest(("scoutid-account:" + sessionId).getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(h).substring(0, 16);
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
     /**
-     * OIDC Core 3.1.2.6 error for prompt=none with an ambiguous choice. Keycloak's own prompt=none
-     * handling only knows login_required / interaction_required, and discards any challenge a
-     * flow returns, so we build the error redirect ourselves and return it as a forced challenge
-     * (see the FORWARDED_PASSIVE_LOGIN note in {@link #authenticate}).
+     * The mode of the flow's config, but never account_chooser for a client without the {@value #DELEGATION_SCOPE} scope:
+     * without it a guardian session would give the service a token that looks like the child's own (no {@code act}, no
+     * {@code scoutid_relation}), so such a client is treated as self only.
      */
-    private Response accountSelectionRequiredResponse(AuthenticationFlowContext context) {
-        AuthenticationSessionModel as = context.getAuthenticationSession();
-        String redirect = as.getRedirectUri();
-        String state = as.getClientNote(OIDCLoginProtocol.STATE_PARAM);
-        String responseType = as.getClientNote(OIDCLoginProtocol.RESPONSE_TYPE_PARAM);
-        String responseMode = as.getClientNote(OIDCLoginProtocol.RESPONSE_MODE_PARAM);
-        boolean fragment = "fragment".equals(responseMode)
-            || (responseMode == null && responseType != null && !responseType.equals("code") && !responseType.equals("none"));
-        StringBuilder q = new StringBuilder();
-        q.append("error=account_selection_required");
-        q.append("&error_description=").append(java.net.URLEncoder.encode("Multiple accounts available; user must choose", StandardCharsets.UTF_8));
-        if (state != null) q.append('&').append(OAuth2Constants.STATE).append('=').append(java.net.URLEncoder.encode(state, StandardCharsets.UTF_8));
-        String sep = fragment ? "#" : (redirect.contains("?") ? "&" : "?");
-        URI location = URI.create(redirect + sep + q);
-        return Response.status(Response.Status.FOUND).location(location).build();
-    }
-
     static ChooserMode mode(AuthenticationFlowContext context) {
         AuthenticatorConfigModel cfg = context.getAuthenticatorConfig();
-        if (cfg != null && cfg.getConfig() != null) {
-            return ChooserMode.fromId(cfg.getConfig().get(AccountChooserAuthenticatorFactory.CONFIG_MODE));
+        ChooserMode mode = cfg == null || cfg.getConfig() == null ? ChooserMode.SELF_ONLY
+            : ChooserMode.fromId(cfg.getConfig().get(AccountChooserAuthenticatorFactory.CONFIG_MODE));
+        var client = context.getAuthenticationSession().getClient();
+        if (mode == ChooserMode.ACCOUNT_CHOOSER && !client.getClientScopes(true).containsKey(DELEGATION_SCOPE)) {
+            log.warnf("Client %s uses the account chooser but has no default scope %s: guardian accounts are not offered to it", client.getClientId(), DELEGATION_SCOPE);
+            return ChooserMode.SELF_ONLY;
         }
-        return ChooserMode.SELF_ONLY;
+        return mode;
     }
 
     @Override

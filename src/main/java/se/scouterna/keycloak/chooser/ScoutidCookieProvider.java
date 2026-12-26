@@ -26,10 +26,17 @@ import org.keycloak.sessions.AuthenticationSessionModel;
  * IDENTITY and SESSION. All other behaviour (writing the new cookies, expiring, logout,
  * every other cookie) is untouched. The note is only set by our own authenticators right
  * before they attach a session.
+ *
+ * Second job: a guardian session never gets KEYCLOAK_IDENTITY / KEYCLOAK_SESSION ({@link #NOTE_GUARDIAN}). Those
+ * cookies mean "single sign-on as this user" to every flow that reads them, including Keycloak's built-in browser
+ * flow (the admin console) that cannot be told to refuse a guardian session. The guardian session is reached only
+ * through the account chooser and the device cookie, which know what it is.
  */
 public class ScoutidCookieProvider extends DefaultCookieProvider {
 
     public static final String NOTE_KEEP_SESSIONS = "scoutid.keep.other.sessions";
+    /** Auth note set by the chooser when it attaches a guardian session: no SSO cookies for this login. */
+    public static final String NOTE_GUARDIAN = "scoutid.guardian.login";
 
     private final KeycloakSession session;
 
@@ -39,12 +46,20 @@ public class ScoutidCookieProvider extends DefaultCookieProvider {
     }
 
     @Override
+    public void set(CookieType cookieType, String value, int maxAge) {
+        if ((cookieType == CookieType.IDENTITY || cookieType == CookieType.SESSION) && noteIsTrue(NOTE_GUARDIAN)) return;
+        super.set(cookieType, value, maxAge);
+    }
+
+    private boolean noteIsTrue(String note) {
+        AuthenticationSessionModel as = session.getContext().getAuthenticationSession();
+        return as != null && "true".equals(as.getAuthNote(note));
+    }
+
+    @Override
     public String get(CookieType cookieType) {
         if (cookieType == CookieType.IDENTITY || cookieType == CookieType.SESSION) {
-            AuthenticationSessionModel as = session.getContext().getAuthenticationSession();
-            if (as != null && "true".equals(as.getAuthNote(NOTE_KEEP_SESSIONS))) {
-                return null;
-            }
+            if (noteIsTrue(NOTE_KEEP_SESSIONS)) return null;
         }
         return super.get(cookieType);
     }

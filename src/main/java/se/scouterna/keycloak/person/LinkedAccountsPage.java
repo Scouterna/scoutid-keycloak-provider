@@ -7,12 +7,11 @@ import org.keycloak.models.UserModel;
 import se.scouterna.keycloak.ScoutnetAccountLogin;
 import se.scouterna.keycloak.chooser.FlowRestart;
 import se.scouterna.keycloak.chooser.PersonSession;
+import se.scouterna.keycloak.chooser.Sessions;
 import se.scouterna.keycloak.client.dto.AuthResult;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * "Mina kopplade konton" (S4) and "Lägg till barn" (S4, F11): list, remove, and connect a child with the child's own
@@ -32,17 +31,9 @@ public final class LinkedAccountsPage {
 
     /** @param infoKey "justLinked" or "justRemoved" (with {@code infoName}), or null */
     private static Response render(AuthenticationFlowContext context, UserModel person, String childUsername, String error, String infoKey, String infoName) {
-        List<Map<String, Object>> links = PersonUsers.links(person).stream().map(l -> {
-            UserModel member = PersonUsers.member(context.getSession(), context.getRealm(), l.memberNo());
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", l.memberNo());
-            m.put("displayName", member == null ? l.memberNo() : PersonUsers.displayName(member));
-            m.put("memberNo", l.memberNo());
-            m.put("type", l.type().name().toLowerCase());
-            m.put("source", l.source().name().toLowerCase());
-            m.put("linkedAt", l.created().toString());
-            return m;
-        }).toList();
+        List<Map<String, Object>> links = PersonUsers.links(person).stream().map(l -> PersonUsers.linkView(context.getSession(), context.getRealm(), l)).toList();
+        // The clear personnummer of the "connect yourself" offer lives in an auth note only while that offer is on screen.
+        if (!"ownPersonnummer".equals(error)) context.getAuthenticationSession().removeAuthNote(NOTE_OWN_PNR);
         var form = context.form().setAttribute("links", links).setAttribute("backUrl", FlowRestart.url(context));
         if (error != null) form.setAttribute("connectChildError", error).setAttribute("childUsername", childUsername);
         if (infoKey != null) form.setAttribute(infoKey, infoName);
@@ -80,6 +71,7 @@ public final class LinkedAccountsPage {
         if (link == null) return show(context, person);
         UserModel member = PersonUsers.member(context.getSession(), context.getRealm(), link.memberNo());
         PersonUsers.removeLink(context.getSession(), context.getRealm(), person.user(), link);
+        Sessions.endLinked(context.getSession(), context.getRealm(), person.user(), link.memberNo());
         return render(context, person.user(), null, null, "justRemoved", member == null ? link.memberNo() : PersonUsers.displayName(member));
     }
 
@@ -94,7 +86,7 @@ public final class LinkedAccountsPage {
             return render(context, person.user(), username, "ownPersonnummer", null, null);
         }
         ScoutnetAccountLogin.Result r = LOGIN.login(context.getSession(), context.getRealm(), username, password, true,
-            context.getUriInfo().getBaseUri().toString(), UUID.randomUUID().toString().substring(0, 8));
+            context.getUriInfo().getBaseUri().toString(), Audit.correlationId());
         if (r.error() != null) {
             return render(context, person.user(), username, r.error() == AuthResult.AuthError.INVALID_CREDENTIALS ? "invalidCredentials" : "unavailable", null, null);
         }

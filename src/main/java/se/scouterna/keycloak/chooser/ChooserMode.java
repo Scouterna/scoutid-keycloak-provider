@@ -1,24 +1,19 @@
 package se.scouterna.keycloak.chooser;
 
+import java.util.Locale;
+
 /** The two login methods a service can choose (design doc, "Two login methods"). */
 public enum ChooserMode {
-    SELF_ONLY("self_only"),
-    ACCOUNT_CHOOSER("account_chooser");
+    SELF_ONLY,
+    ACCOUNT_CHOOSER;
 
-    private final String id;
-
-    ChooserMode(String id) {
-        this.id = id;
-    }
-
+    /** The value in the authenticator config: the lower-case name. */
     public String id() {
-        return id;
+        return name().toLowerCase(Locale.ROOT);
     }
 
+    /** @return the mode with this id; anything unknown is the safe one, {@link #SELF_ONLY}. */
     public static ChooserMode fromId(String id) {
-        for (ChooserMode m : values()) {
-            if (m.id.equals(id)) return m;
-        }
-        return SELF_ONLY; // safest default
+        return ACCOUNT_CHOOSER.id().equals(id) ? ACCOUNT_CHOOSER : SELF_ONLY;
     }
 }

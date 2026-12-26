@@ -8,8 +8,6 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
-import org.keycloak.models.utils.KeycloakModelUtils;
-import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.sessions.AuthenticationSessionModel;
 import se.scouterna.keycloak.ScoutnetAuthenticator;
 import se.scouterna.keycloak.person.Link;
@@ -61,32 +59,14 @@ public class ScoutidPasswordAuthenticator extends ScoutnetAuthenticator {
         DeviceCookieStore store = new DeviceCookieStore(session, realm);
         DeviceCookieData data = store.read();
 
-        UserSessionModel target = null;
-        for (DeviceCookieData.Account a : data.accounts()) {
-            UserSessionModel us = session.sessions().getUserSession(realm, a.sessionId());
-            if (a.method() == AuthMethod.PASSWORD && us != null && us.getUser() != null && us.getUser().getId().equals(user.getId())
-                && AuthenticationManager.isSessionValid(realm, us)) {
-                target = us;
-                break;
-            }
-        }
-        if (target == null) {
-            UserSessionModel.SessionPersistenceState persistence = UserSessionModel.SessionPersistenceState.fromString(
-                authSession.getClientNote(AuthenticationManager.USER_SESSION_PERSISTENT_STATE));
-            target = session.sessions().createUserSession(
-                KeycloakModelUtils.generateId(), realm, user, user.getUsername(),
-                context.getConnection().getRemoteHost(), authSession.getProtocol(),
-                rememberMe, null, null, persistence);
-            target.setNote(SessionNotes.AUTH_METHOD, AuthMethod.PASSWORD.id());
-        }
+        UserSessionModel target = Sessions.liveOf(session, realm, data, user, AuthMethod.PASSWORD);
+        if (target == null) target = Sessions.create(session, realm, user, authSession, rememberMe, AuthMethod.PASSWORD);
+        target.removeNote(SessionNotes.RECONNECT); // a fresh password proves the account again
         authSession.setAuthNote(ScoutidCookieProvider.NOTE_KEEP_SESSIONS, "true");
         context.attachUserSession(target);
 
         // Drop dead entries, then register this account and bind the website to it.
-        data.accounts().removeIf(a -> {
-            UserSessionModel us = session.sessions().getUserSession(realm, a.sessionId());
-            return us == null || !AuthenticationManager.isSessionValid(realm, us);
-        });
+        data.accounts().removeIf(a -> Sessions.live(session, realm, a.sessionId()) == null);
         data.addAccount(target.getId(), AuthMethod.PASSWORD);
         data.bind(authSession.getClient().getClientId(), target.getId());
         actAsPerson(context, data, user);

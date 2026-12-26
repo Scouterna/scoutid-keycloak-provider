@@ -5,31 +5,41 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
-import org.keycloak.services.managers.AuthenticationManager;
 import se.scouterna.keycloak.person.Link;
 import se.scouterna.keycloak.person.LinkPolicy;
 import se.scouterna.keycloak.person.PersonUsers;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * The accounts a browser can use right now: the live member sessions in the device cookie, plus the links of
  * the live person sessions that have no session yet. This is where the session lifetime rule is enforced
- * on use: a linked session whose person session is gone, or whose link was removed, is ended and dropped.
+ * when the chooser runs: a linked session whose person session is gone, or whose link was removed, is ended and dropped
+ * (the rest is {@link Sessions}).
  */
 final class AccountList {
 
     private static final Logger log = Logger.getLogger(AccountList.class);
 
+    /** What the list needs from Keycloak. */
+    record Env(Function<String, UserSessionModel> liveSession, Function<String, UserModel> member, Consumer<UserSessionModel> end) {
+        static Env of(KeycloakSession session, RealmModel realm) {
+            return new Env(id -> Sessions.live(session, realm, id), no -> PersonUsers.member(session, realm, no), us -> Sessions.end(session, us));
+        }
+    }
+
     /**
      * One card. {@code userSession} is null for a link that is not opened yet ("slot", id "link:...").
      * {@code person} is set for linked sessions and slots.
      */
-    record Entry(String id, AuthMethod method, UserModel user, UserSessionModel userSession, PersonSession person,
-                 AccountEligibility.Result eligible) {
+    record Entry(String id, AuthMethod method, UserModel user, UserSessionModel userSession, PersonSession person, boolean eligible) {
         String key() {
-            return AccountChooserAuthenticator.accountKey(id);
+            return ChooserPage.accountKey(id);
         }
     }
 
@@ -38,80 +48,64 @@ final class AccountList {
     /** True if dead entries were removed from the cookie data, which the caller must write. */
     boolean changed;
 
-    static AccountList build(KeycloakSession session, RealmModel realm, DeviceCookieData data, ChooserMode mode, AccountEligibility eligibility) {
+    static AccountList build(Env env, DeviceCookieData data, ChooserMode mode) {
         AccountList list = new AccountList();
-        List<DeviceCookieData.Account> members = new ArrayList<>();
-        for (DeviceCookieData.Account a : new ArrayList<>(data.accounts())) {
-            UserSessionModel us = session.sessions().getUserSession(realm, a.sessionId());
-            if (!isLive(realm, us)) {
-                data.removeAccount(a.sessionId());
-                list.changed = true;
-            } else if (a.method() == AuthMethod.PERSON) {
-                list.persons.add(PersonSession.of(us));
-            } else {
-                members.add(a);
-            }
+        Map<String, UserSessionModel> members = new HashMap<>();
+        for (DeviceCookieData.Account a : List.copyOf(data.accounts())) {
+            UserSessionModel us = env.liveSession().apply(a.sessionId());
+            if (us == null) list.drop(data, a.sessionId());
+            else if (a.method() == AuthMethod.PERSON) list.persons.add(PersonSession.of(us));
+            else members.put(a.sessionId(), us);
         }
-        endPasswordPersonsWithoutTheirLogin(session, realm, data, list, members);
-        for (DeviceCookieData.Account a : members) {
-            UserSessionModel us = session.sessions().getUserSession(realm, a.sessionId());
+        list.endPasswordPersonsWithoutTheirLogin(env, data, members);
+        for (DeviceCookieData.Account a : List.copyOf(data.accounts())) {
+            UserSessionModel us = members.get(a.sessionId());
+            if (us == null) continue;
             PersonSession person = null;
             if (a.method() != AuthMethod.PASSWORD) {
                 person = list.personOf(us.getNote(SessionNotes.PERSON_SESSION));
-                if (person == null || !linkStillHolds(person, us, a.method())) {
+                if (person == null || !Sessions.holds(person.session(), us)) {
                     log.debugf("Ending linked session %s: its person session or link is gone", us.getId());
-                    AuthenticationManager.backchannelLogout(session, us, false);
-                    data.removeAccount(a.sessionId());
-                    list.changed = true;
+                    env.end().accept(us);
+                    list.drop(data, a.sessionId());
                     continue;
                 }
             }
-            list.entries.add(new Entry(a.sessionId(), a.method(), us.getUser(), us, person, eligibility.check(mode, a.method())));
+            list.entries.add(new Entry(a.sessionId(), a.method(), us.getUser(), us, person, AccountEligibility.check(mode, a.method())));
         }
         for (PersonSession p : list.persons) {
             for (Link link : PersonUsers.links(p.user())) {
-                UserModel member = PersonUsers.member(session, realm, link.memberNo());
-                AuthMethod method = methodOf(link);
-                if (member != null && member.isEnabled() && LinkPolicy.mayUseLink(p.assurance(), link.type()) && !list.covers(p, member)) {
-                    list.entries.add(new Entry("link:" + p.session().getId() + ":" + link.memberNo(), method, member, null, p,
-                        eligibility.check(mode, method)));
+                UserModel member = env.member().apply(link.memberNo());
+                AuthMethod method = Sessions.methodOf(link);
+                if (member != null && member.isEnabled() && !list.covers(p, member)) {
+                    list.entries.add(new Entry("link:" + p.session().getId() + ":" + link.memberNo(), method, member, null, p, AccountEligibility.check(mode, method)));
                 }
             }
         }
         return list;
     }
 
+    private void drop(DeviceCookieData data, String sessionId) {
+        data.removeAccount(sessionId);
+        changed = true;
+    }
+
     /**
      * A person session that rests on a Scoutnet password login (D31) is that login: once the password session of the
      * person's own account is gone, the person session goes too (and with it every linked session).
      */
-    private static void endPasswordPersonsWithoutTheirLogin(KeycloakSession session, RealmModel realm, DeviceCookieData data,
-                                                            AccountList list, List<DeviceCookieData.Account> members) {
-        for (PersonSession p : List.copyOf(list.persons)) {
+    private void endPasswordPersonsWithoutTheirLogin(Env env, DeviceCookieData data, Map<String, UserSessionModel> members) {
+        for (PersonSession p : List.copyOf(persons)) {
             if (p.assurance() != LinkPolicy.Assurance.SCOUTNET_PASSWORD) continue;
             Link self = PersonUsers.selfLink(p.user());
-            boolean loggedIn = self != null && members.stream().anyMatch(a -> a.method() == AuthMethod.PASSWORD
-                && self.memberNo().equals(PersonUsers.memberNo(session.sessions().getUserSession(realm, a.sessionId()).getUser())));
+            boolean loggedIn = self != null && data.accounts().stream().anyMatch(a -> a.method() == AuthMethod.PASSWORD
+                && members.get(a.sessionId()) != null && self.memberNo().equals(PersonUsers.memberNo(members.get(a.sessionId()).getUser())));
             if (!loggedIn) {
-                AuthenticationManager.backchannelLogout(session, p.session(), false);
-                data.removeAccount(p.session().getId());
-                list.persons.remove(p);
-                list.changed = true;
+                env.end().accept(p.session());
+                drop(data, p.session().getId());
+                persons.remove(p);
             }
         }
-    }
-
-    static AuthMethod methodOf(Link link) {
-        return link.type() == Link.Type.SELF ? AuthMethod.BANKID_SELF : AuthMethod.BANKID_GUARDIAN;
-    }
-
-    private static boolean isLive(RealmModel realm, UserSessionModel us) {
-        return us != null && us.getUser() != null && us.getUser().isEnabled() && AuthenticationManager.isSessionValid(realm, us);
-    }
-
-    private static boolean linkStillHolds(PersonSession person, UserSessionModel linked, AuthMethod method) {
-        Link link = PersonUsers.link(person.user(), PersonUsers.memberNo(linked.getUser()));
-        return link != null && methodOf(link) == method;
     }
 
     private PersonSession personOf(String personSessionId) {
@@ -132,13 +126,8 @@ final class AccountList {
         return entries.stream().filter(e -> e.id().equals(id)).findFirst().orElse(null);
     }
 
-    /** The person who may add a child here: the first live person session whose assurance allows it. */
-    PersonSession guardianCreator() {
-        return persons.stream().filter(p -> LinkPolicy.mayCreateGuardianLink(p.assurance())).findFirst().orElse(null);
-    }
-
-    /** The person with this user id, if their assurance may create guardian links (the linked accounts pages). */
+    /** The person who may add a child, optionally a given one: a live person session whose assurance allows it. */
     PersonSession guardianCreator(String userId) {
-        return persons.stream().filter(p -> p.user().getId().equals(userId) && LinkPolicy.mayCreateGuardianLink(p.assurance())).findFirst().orElse(null);
+        return persons.stream().filter(p -> (userId == null || p.user().getId().equals(userId)) && LinkPolicy.mayCreateGuardianLink(p.assurance())).findFirst().orElse(null);
     }
 }

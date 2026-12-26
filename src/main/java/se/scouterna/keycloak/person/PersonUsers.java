@@ -10,12 +10,15 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * Person users (D13, D23, D24): Keycloak users that stand for a verified personnummer, separate from member
- * accounts. Found by {@code pnr_hmac}; named {@code p-<id>@eid}, or {@code <member_no>@eid} while a self link
+ * accounts. Found by {@code pnr_hmac} ({@code <kid>.<hex>}); named {@code p-<id>@eid}, or {@code <member_no>@eid} while a self link
  * exists. Links are attributes on the person user. None of these attributes is declared in the user profile,
  * so they are invisible in the admin and account consoles.
  */
@@ -26,7 +29,7 @@ public final class PersonUsers {
     private static final String ATTR_PNR_HMAC = "pnr_hmac";
     private static final String ATTR_LINK = "scoutid_link";
     private static final String ATTR_NOT_MEMBER = "scoutid_not_member";
-    /** Realm attribute: HMAC key for pnr_hmac, generated on first use. Prototype: production belongs in a vault. */
+    /** Realm attribute: HMAC key for pnr_hmac as {@code <kid>.<base64>}. Prototype: production belongs in a vault. */
     private static final String REALM_KEY = "scoutid.pnr.hmac.key";
     private static final String MEMBER_SUFFIX = "@scoutnet";
 
@@ -37,15 +40,27 @@ public final class PersonUsers {
         return (selfLink != null ? selfLink.memberNo() : "p-" + userId) + "@eid";
     }
 
+    /**
+     * Creates the realm's HMAC key if it has none. Called at startup for every realm and when a realm is created
+     * ({@link EidPersonAuthenticatorFactory}), so it never runs concurrently with the first logins. The lazy call in
+     * {@link #hmac} is only a fallback for a realm those two missed.
+     */
+    public static void ensureKey(RealmModel realm) {
+        if (realm.getAttribute(REALM_KEY) != null) return;
+        byte[] b = new byte[32];
+        new SecureRandom().nextBytes(b);
+        String kid = UUID.randomUUID().toString().substring(0, 8);
+        realm.setAttribute(REALM_KEY, kid + "." + Base64.getEncoder().encodeToString(b));
+    }
+
+    /** {@code <kid>.<hex>}: the id of the key is stored with the value, so the key can be rotated later. */
     private static String hmac(RealmModel realm, String pnr12) {
-        String key = realm.getAttribute(REALM_KEY);
-        if (key == null) {
-            byte[] b = new byte[32];
-            new SecureRandom().nextBytes(b);
-            key = Base64.getEncoder().encodeToString(b);
-            realm.setAttribute(REALM_KEY, key);
+        if (realm.getAttribute(REALM_KEY) == null) {
+            log.warnf("Realm %s has no personnummer HMAC key yet: creating it on first use", realm.getName());
+            ensureKey(realm);
         }
-        return Personnummer.hmac(pnr12, Base64.getDecoder().decode(key));
+        String[] key = realm.getAttribute(REALM_KEY).split("\\.", 2);
+        return key[0] + "." + Personnummer.hmac(pnr12, Base64.getDecoder().decode(key[1]));
     }
 
     public static boolean hasPersonnummer(RealmModel realm, UserModel person, String pnr12) {
@@ -64,8 +79,11 @@ public final class PersonUsers {
         return person;
     }
 
+    /** The person whose self link is this member, or null. Checked against the link data, not just the username. */
     public static UserModel findBySelfMember(KeycloakSession session, RealmModel realm, String memberNo) {
-        return session.users().getUserByUsername(realm, memberNo + "@eid");
+        UserModel person = session.users().getUserByUsername(realm, memberNo + "@eid");
+        Link self = person == null ? null : selfLink(person);
+        return self != null && self.memberNo().equals(memberNo) ? person : null;
     }
 
     public static String memberNo(UserModel member) {
@@ -112,6 +130,19 @@ public final class PersonUsers {
 
     public static List<Link> links(UserModel person) {
         return person.getAttributeStream(ATTR_LINK).map(Link::decode).filter(l -> l != null).toList();
+    }
+
+    /** A link as the theme's linked accounts pages show it ({@code LinkedAccount} in multiAccount.ts). */
+    public static Map<String, Object> linkView(KeycloakSession session, RealmModel realm, Link link) {
+        UserModel member = member(session, realm, link.memberNo());
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", link.memberNo());
+        m.put("displayName", member == null ? link.memberNo() : displayName(member));
+        m.put("memberNo", link.memberNo());
+        m.put("type", link.type().name().toLowerCase(Locale.ROOT));
+        m.put("source", link.source().name().toLowerCase(Locale.ROOT));
+        m.put("linkedAt", link.created().toString());
+        return m;
     }
 
     public static Link link(UserModel person, String memberNo) {

@@ -14,6 +14,8 @@ public final class SessionNotes {
     public static final String DELEGATED_BY = "delegated_by";
     /** Linked sessions: id of the person session that opened it. The linked session never outlives that one. */
     public static final String PERSON_SESSION = "scoutid_person_session";
+    /** Set when the account's stored Scoutnet token was rejected: the chooser then shows "reconnect" without asking Scoutnet again. */
+    public static final String RECONNECT = "scoutid_reconnect";
     /** Person and linked sessions: how the person proved who they are ({@code Assurance#id()}). */
     public static final String ASSURANCE = "scoutid_assurance";
 }

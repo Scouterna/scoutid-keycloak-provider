@@ -16,10 +16,8 @@ import se.scouterna.keycloak.chooser.DeviceCookieStore;
 import se.scouterna.keycloak.chooser.FlowRestart;
 import se.scouterna.keycloak.chooser.PersonSession;
 
-import java.util.LinkedHashMap;
+import java.net.URI;
 import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
 /**
  * Post-broker-login step for e-ID providers. Runs after every e-ID login, with the person user as {@code context.getUser()}
@@ -71,7 +69,7 @@ public class EidLoginAuthenticator implements Authenticator {
             authSession.setAuthNote(NOTE_SYNCED, "true");
             PersonUsers.setName(person, eid.firstName(), eid.lastName());
             if (scoutnetLinksEnabled(context)) {
-                List<Link> added = LinkSync.run(session, realm, person, eid.personnummer(), new ScoutnetLinkSource(), UUID.randomUUID().toString().substring(0, 8));
+                List<Link> added = LinkSync.run(session, realm, person, eid.personnummer(), new ScoutnetLinkSource(), Audit.correlationId());
                 if (!added.isEmpty()) {
                     authSession.setAuthNote(NOTE_FOUND, String.join(",", added.stream().map(Link::memberNo).toList()));
                 }
@@ -87,7 +85,7 @@ public class EidLoginAuthenticator implements Authenticator {
             DeviceCookieData data = store.read();
             PersonSession.open(session, realm, data, person, LinkPolicy.Assurance.EID, authSession);
             store.write(data);
-            context.forceChallenge(Response.status(Response.Status.FOUND).location(java.net.URI.create(FlowRestart.url(context))).build());
+            context.forceChallenge(Response.status(Response.Status.FOUND).location(URI.create(FlowRestart.url(context))).build());
         }
     }
 
@@ -102,16 +100,8 @@ public class EidLoginAuthenticator implements Authenticator {
 
     /** Template contract: theme {@code linked-accounts-found.ftl}. */
     private static Response foundPage(AuthenticationFlowContext context, UserModel person, List<String> memberNos) {
-        List<Map<String, Object>> links = memberNos.stream().map(no -> PersonUsers.link(person, no)).filter(l -> l != null).map(l -> {
-            UserModel member = PersonUsers.member(context.getSession(), context.getRealm(), l.memberNo());
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", l.memberNo());
-            m.put("displayName", PersonUsers.displayName(member));
-            m.put("memberNo", l.memberNo());
-            m.put("type", l.type().name().toLowerCase());
-            m.put("source", l.source().name().toLowerCase());
-            return m;
-        }).toList();
+        var links = memberNos.stream().map(no -> PersonUsers.link(person, no)).filter(l -> l != null)
+            .map(l -> PersonUsers.linkView(context.getSession(), context.getRealm(), l)).toList();
         return context.form().setAttribute("links", links).createForm("linked-accounts-found.ftl");
     }
 

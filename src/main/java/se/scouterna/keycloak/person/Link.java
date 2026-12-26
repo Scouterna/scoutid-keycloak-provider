@@ -1,7 +1,6 @@
 package se.scouterna.keycloak.person;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +10,11 @@ import java.util.Map;
  * multi-valued attribute value {@code type|memberNo|source|created} on the person user.
  */
 public record Link(Type type, String memberNo, Source source, Instant created) {
+
+    /** A member number is digits only, which is what keeps the {@code |} separator of {@link #encode} safe. */
+    public Link {
+        if (!memberNo.matches("\\d+")) throw new IllegalArgumentException("member number must be digits");
+    }
 
     /** SELF: the person is the account holder. GUARDIAN: the person may act for the account. */
     public enum Type { SELF, GUARDIAN }
@@ -32,7 +36,7 @@ public record Link(Type type, String memberNo, Source source, Instant created) {
         }
     }
 
-    /** Result of {@link #merge}: the new link set, and the members that appeared or disappeared. */
+    /** Result of {@link #merge}: the new link set, and the links that appeared or disappeared (a type change is both). */
     public record Merge(List<Link> links, List<Link> added, List<Link> removed) {}
 
     /**
@@ -49,9 +53,9 @@ public record Link(Type type, String memberNo, Source source, Instant created) {
             Link prev = old.get(f.memberNo());
             out.put(f.memberNo(), prev != null && prev.type() == f.type() ? new Link(f.type(), f.memberNo(), f.source(), prev.created()) : f);
         }
-        List<Link> added = new ArrayList<>();
-        out.values().stream().filter(l -> !old.containsKey(l.memberNo())).forEach(added::add);
-        List<Link> removed = old.values().stream().filter(l -> !out.containsKey(l.memberNo())).toList();
+        // A member whose type changed (guardian <-> self) is a new link: the old one is removed, and so are its sessions.
+        List<Link> added = out.values().stream().filter(l -> old.get(l.memberNo()) == null || old.get(l.memberNo()).type() != l.type()).toList();
+        List<Link> removed = old.values().stream().filter(l -> out.get(l.memberNo()) == null || out.get(l.memberNo()).type() != l.type()).toList();
         return new Merge(List.copyOf(out.values()), added, removed);
     }
 }

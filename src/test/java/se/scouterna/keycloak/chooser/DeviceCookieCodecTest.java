@@ -15,7 +15,7 @@ class DeviceCookieCodecTest {
     private static DeviceCookieData sample() {
         DeviceCookieData d = new DeviceCookieData();
         d.addAccount("sess-A", AuthMethod.PASSWORD);
-        d.addAccount("sess-B", AuthMethod.BANKID_GUARDIAN);
+        d.addAccount("sess-B", AuthMethod.LINK_GUARDIAN);
         d.bind("client-1", "sess-A");
         d.bind("client-2", "sess-B");
         return d;
@@ -27,7 +27,7 @@ class DeviceCookieCodecTest {
         DeviceCookieData d = DeviceCookieCodec.decode(cookie, "master", KEYS);
         assertNotNull(d);
         assertEquals(2, d.accounts().size());
-        assertEquals(AuthMethod.BANKID_GUARDIAN, d.find("sess-B").method());
+        assertEquals(new DeviceCookieData.Account("sess-B", AuthMethod.LINK_GUARDIAN), d.accounts().get(1));
         assertEquals(Map.of("client-1", "sess-A", "client-2", "sess-B"), d.bindings());
     }
 
@@ -72,9 +72,35 @@ class DeviceCookieCodecTest {
     }
 
     @Test
+    void unknownMethodIsDroppedNotMappedToSomethingElse() {
+        DeviceCookieData d = sample();
+        String cookie = DeviceCookieCodec.encode(d, "master", "k1", KEY);
+        assertEquals(2, DeviceCookieCodec.decode(cookie, "master", KEYS).accounts().size());
+        assertNull(AuthMethod.fromId("bankid-guardian"));
+        assertEquals(AuthMethod.LINK_SELF, AuthMethod.fromId("link-self"));
+    }
+
+    @Test
+    void onlyTheNewestBindingsAreKept() {
+        DeviceCookieData d = new DeviceCookieData();
+        for (int i = 0; i < 5; i++) d.bind("c" + i, "s");
+        d.bind("c0", "s"); // a rebound website becomes the newest
+        d.capBindings(3);
+        assertEquals(java.util.List.of("c3", "c4", "c0"), java.util.List.copyOf(d.bindings().keySet()));
+    }
+
+    @Test
+    void aFullCookieStaysFarBelowTheBrowserLimit() {
+        DeviceCookieData d = new DeviceCookieData();
+        for (int i = 0; i < 12; i++) d.addAccount(java.util.UUID.randomUUID().toString(), AuthMethod.LINK_GUARDIAN);
+        for (int i = 0; i < DeviceCookieStore.MAX_BINDINGS; i++) d.bind("client-number-" + i, java.util.UUID.randomUUID().toString());
+        assertTrue(DeviceCookieCodec.encode(d, "master", "k1", KEY).length() < 4096);
+    }
+
+    @Test
     void cookieContainsNoPersonalData() {
         String cookie = DeviceCookieCodec.encode(sample(), "master", "k1", KEY);
         String json = new String(java.util.Base64.getUrlDecoder().decode(cookie.split("\\.")[1]), StandardCharsets.UTF_8);
-        assertEquals("{\"v\":1,\"a\":[[\"sess-A\",\"password\"],[\"sess-B\",\"bankid-guardian\"]],\"b\":{\"client-1\":\"sess-A\",\"client-2\":\"sess-B\"}}", json);
+        assertEquals("{\"v\":1,\"a\":[[\"sess-A\",\"password\"],[\"sess-B\",\"link-guardian\"]],\"b\":{\"client-1\":\"sess-A\",\"client-2\":\"sess-B\"}}", json);
     }
 }

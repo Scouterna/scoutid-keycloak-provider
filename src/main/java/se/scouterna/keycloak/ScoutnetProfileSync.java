@@ -63,16 +63,24 @@ public class ScoutnetProfileSync {
         public String getRolesJson() { return rolesJson; }
     }
 
+    /** @param result null if the fetch failed; then {@code rejected} says whether Scoutnet refused the token (else: an outage). */
+    public record Outcome(FetchResult result, boolean rejected) {}
+
     public FetchResult fetchProfileAndRoles(String token, String correlationId) {
-        String profileJson = scoutnetClient.getProfileJson(token, correlationId);
-        if (profileJson == null) return null;
+        return fetch(token, correlationId).result();
+    }
+
+    public Outcome fetch(String token, String correlationId) {
+        ScoutnetClient.Response profileResponse = scoutnetClient.profileResponse(token, correlationId);
+        if (!profileResponse.ok()) return new Outcome(null, profileResponse.rejected());
+        String profileJson = profileResponse.body();
 
         Profile profile;
         try {
             profile = OBJECT_MAPPER.readValue(profileJson, Profile.class);
         } catch (Exception e) {
             log.errorf("[%s] Could not parse profile JSON: %s", correlationId, e.getClass().getSimpleName());
-            return null;
+            return new Outcome(null, false);
         }
 
         String rolesJson = scoutnetClient.getRolesJson(token, correlationId);
@@ -87,11 +95,14 @@ public class ScoutnetProfileSync {
             log.debugf("[%s] Could not retrieve user roles from Scoutnet.", correlationId);
         }
 
-        return new FetchResult(profile, profileJson, roles, rolesJson);
+        return new Outcome(new FetchResult(profile, profileJson, roles, rolesJson), false);
     }
 
     public void syncUserProfile(KeycloakSession session, RealmModel realm, UserModel user,
                                 FetchResult fetchResult, String correlationId) {
+        // A login is a fetch too: the next silent attach within the interval does not ask Scoutnet again.
+        user.setSingleAttribute(ScoutnetCookieAuthenticator.LAST_FETCH_ATTRIBUTE, String.valueOf(System.currentTimeMillis()));
+
         Profile profile = fetchResult.getProfile();
         String profileJson = fetchResult.getProfileJson();
         Roles roles = fetchResult.getRoles();

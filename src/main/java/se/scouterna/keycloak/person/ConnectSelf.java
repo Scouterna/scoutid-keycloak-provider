@@ -7,8 +7,6 @@ import org.keycloak.models.UserModel;
 import se.scouterna.keycloak.ScoutnetAccountLogin;
 import se.scouterna.keycloak.client.dto.AuthResult;
 
-import java.util.UUID;
-
 /**
  * "Connect yourself" (S6, D25, D27): the person types only their Scoutnet password, the username is fixed to the
  * personnummer the e-ID verified. If Scoutnet accepts it, the account it returns is the person's own: a self link.
@@ -49,7 +47,7 @@ public final class ConnectSelf {
         if (!"connect".equals(action) || password == null || password.isEmpty()) return page(context, pnr12, null);
 
         ScoutnetAccountLogin.Result r = LOGIN.login(context.getSession(), context.getRealm(), pnr12, password, true,
-            context.getUriInfo().getBaseUri().toString(), UUID.randomUUID().toString().substring(0, 8));
+            context.getUriInfo().getBaseUri().toString(), Audit.correlationId());
         if (r.error() != null) {
             return page(context, pnr12, r.error() == AuthResult.AuthError.INVALID_CREDENTIALS ? "invalidCredentials" : "unavailable");
         }

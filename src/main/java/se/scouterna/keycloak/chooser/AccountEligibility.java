@@ -1,34 +1,21 @@
 package se.scouterna.keycloak.chooser;
 
 /**
- * Extension point: decides whether an account in the browser may be used by a service,
- * given the service's {@link ChooserMode}. Pure function of (mode, how the account was
- * authenticated), so it is trivially unit-testable.
- *
- * A person session is never offered to a service, and a guardian session never to a self-only service.
+ * Whether an account in the browser may be used by a service, given the service's {@link ChooserMode} and how the
+ * account was opened. A person session is never offered, and a guardian session never to a self-only service.
  */
-@FunctionalInterface
-public interface AccountEligibility {
+final class AccountEligibility {
 
     /** Reason key shown to the user for a greyed-out account. */
-    String REASON_NOT_AVAILABLE_HERE = "notAvailableHere";
+    static final String NOT_AVAILABLE_HERE = "notAvailableHere";
 
-    Result check(ChooserMode mode, AuthMethod method);
+    private AccountEligibility() {}
 
-    record Result(boolean eligible, String reason) {
-        public static Result ok() {
-            return new Result(true, null);
-        }
-
-        public static Result no(String reason) {
-            return new Result(false, reason);
-        }
+    static boolean check(ChooserMode mode, AuthMethod method) {
+        return switch (method) {
+            case PERSON -> false;
+            case PASSWORD, LINK_SELF -> true;
+            case LINK_GUARDIAN -> mode == ChooserMode.ACCOUNT_CHOOSER;
+        };
     }
-
-    AccountEligibility DEFAULT = (mode, method) -> switch (method) {
-        case PERSON -> Result.no(REASON_NOT_AVAILABLE_HERE);
-        case PASSWORD, BANKID_SELF -> Result.ok();
-        // Only self-only services refuse accounts reached through someone else's login.
-        case BANKID_GUARDIAN -> mode == ChooserMode.ACCOUNT_CHOOSER ? Result.ok() : Result.no(REASON_NOT_AVAILABLE_HERE);
-    };
 }

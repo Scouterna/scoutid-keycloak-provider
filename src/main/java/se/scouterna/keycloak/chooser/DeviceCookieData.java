@@ -26,13 +26,6 @@ public class DeviceCookieData {
         return bindings;
     }
 
-    public Account find(String sessionId) {
-        for (Account a : accounts) {
-            if (a.sessionId().equals(sessionId)) return a;
-        }
-        return null;
-    }
-
     /** Adds the account, or replaces the method if the session is already listed. */
     public void addAccount(String sessionId, AuthMethod method) {
         accounts.removeIf(a -> a.sessionId().equals(sessionId));
@@ -43,8 +36,15 @@ public class DeviceCookieData {
         accounts.removeIf(a -> a.sessionId().equals(sessionId));
     }
 
+    /** Binds the website to the account; a rebound website becomes the newest binding. */
     public void bind(String clientId, String sessionId) {
+        bindings.remove(clientId);
         bindings.put(clientId, sessionId);
+    }
+
+    /** Drops the oldest bindings beyond {@code max}. (Bindings to dead sessions stay until then: they make the chooser show, D7.) */
+    public void capBindings(int max) {
+        while (bindings.size() > max) bindings.remove(bindings.keySet().iterator().next());
     }
 
     public boolean isEmpty() {

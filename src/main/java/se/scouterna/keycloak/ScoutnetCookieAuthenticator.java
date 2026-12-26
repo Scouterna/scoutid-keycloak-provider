@@ -8,6 +8,8 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.services.managers.AuthenticationManager;
+import se.scouterna.keycloak.chooser.AuthMethod;
+import se.scouterna.keycloak.chooser.SessionNotes;
 import se.scouterna.keycloak.client.ScoutnetClient;
 
 import java.time.Instant;
@@ -17,7 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Authenticator that validates the Keycloak SSO cookie and, if valid,
+ * Legacy flow step (not used by the multi-account flows): validates the Keycloak SSO cookie and, if valid,
  * uses the stored persistent Scoutnet token to fetch fresh profile data.
  *
  * Fetches are throttled by a configurable interval (default 60 min).
@@ -27,11 +29,18 @@ import java.util.UUID;
  *
  * If anything fails (no cookie, no token, token revoked, refresh failed),
  * it falls through to the password authenticator via context.attempted().
+ *
+ * It never accepts a guardian session: KEYCLOAK_IDENTITY must not turn a guardian's session for a child into a
+ * silent login for a service that did not ask for guardian sessions. (ScoutidCookieProvider also keeps guardian
+ * sessions out of that cookie; this is the second line.)
  */
 public class ScoutnetCookieAuthenticator implements Authenticator {
 
     private static final Logger log = Logger.getLogger(ScoutnetCookieAuthenticator.class);
-    private static final String LAST_FETCH_ATTRIBUTE = "scoutnet_last_fetch";
+    static final String LAST_FETCH_ATTRIBUTE = "scoutnet_last_fetch";
+
+    /** See {@link #refreshProfileIfNeeded}. */
+    public enum Refresh { FRESH, REJECTED, UNAVAILABLE }
 
     private final ScoutnetClient scoutnetClient;
     private final ScoutnetProfileSync profileSync;
@@ -53,14 +62,14 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
         }
 
         UserModel user = authResult.user();
-        if (user == null) {
+        if (user == null || AuthMethod.LINK_GUARDIAN.id().equals(authResult.session().getNote(SessionNotes.AUTH_METHOD))) {
             context.attempted();
             return;
         }
 
         String correlationId = UUID.randomUUID().toString().substring(0, 8);
         boolean isRememberMe = authResult.session().isRememberMe();
-        if (!refreshProfileIfNeeded(context, user, isRememberMe, correlationId)) {
+        if (refreshProfileIfNeeded(context, user, isRememberMe, correlationId) == Refresh.REJECTED) {
             context.attempted();
             return;
         }
@@ -76,11 +85,12 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
      * Shared with the multi-account chooser authenticator, which attaches sessions chosen from
      * the device cookie instead of the one in KEYCLOAK_IDENTITY.
      *
-     * @return true if the user may be (re)used: data is fresh enough or was refreshed.
-     *         false if a fetch was needed but the stored token is missing/invalid and could not be
-     *         refreshed; the caller decides what to do (fall through to password login).
+     * @return {@link Refresh#FRESH}: data is fresh enough or was refreshed. {@link Refresh#REJECTED}: a fetch was
+     *         needed but there is no stored token, or Scoutnet refused it and the refresh; the caller asks for the
+     *         password. {@link Refresh#UNAVAILABLE}: Scoutnet could not be reached (timeout, 5xx): says nothing about
+     *         the token, so the caller keeps the session and uses the data it has.
      */
-    public boolean refreshProfileIfNeeded(AuthenticationFlowContext context, UserModel user, boolean isRememberMe, String correlationId) {
+    public Refresh refreshProfileIfNeeded(AuthenticationFlowContext context, UserModel user, boolean isRememberMe, String correlationId) {
         log.debugf("[%s] SSO session valid for user: %s (rememberMe=%s)", correlationId, user.getUsername(), isRememberMe);
 
         // Migrate legacy username format scoutnet|<no> -> <no>@scoutnet
@@ -101,7 +111,7 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
                 log.debugf("[%s] Scoutnet fetch skipped for user: %s (last fetch %ds ago, interval %dm, rememberMe=%s)",
                     correlationId, user.getUsername(), elapsedSec, fetchIntervalMinutes, isRememberMe);
             }
-            return true;
+            return Refresh.FRESH;
         }
 
         if (log.isDebugEnabled()) {
@@ -122,35 +132,37 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
         String token = ScoutnetTokenCredentialProvider.getToken(user);
         if (token == null) {
             log.debugf("[%s] No stored Scoutnet token for user: %s, falling through to password auth", correlationId, user.getUsername());
-            return false;
+            return Refresh.REJECTED;
         }
 
-        // Fetch fresh profile with stored token
-        ScoutnetProfileSync.FetchResult fetchResult = profileSync.fetchProfileAndRoles(token, correlationId);
-
-        if (fetchResult == null) {
-            log.debugf("[%s] Stored token failed for user: %s, attempting refresh", correlationId, user.getUsername());
-            String newToken = scoutnetClient.refreshToken(token, correlationId);
-
+        // Fetch fresh profile with stored token; if Scoutnet refuses it, try to refresh the token once
+        ScoutnetProfileSync.Outcome fetched = profileSync.fetch(token, correlationId);
+        if (fetched.result() == null && fetched.rejected()) {
+            log.debugf("[%s] Stored token rejected for user: %s, attempting refresh", correlationId, user.getUsername());
+            ScoutnetClient.Response refresh = scoutnetClient.refreshResponse(token, correlationId);
+            String newToken = ScoutnetClient.newToken(refresh);
             if (newToken != null) {
-                fetchResult = profileSync.fetchProfileAndRoles(newToken, correlationId);
-                if (fetchResult != null) {
-                    String appId = "scoutid-keycloak-" + context.getRealm().getName();
-                    ScoutnetTokenCredentialProvider.storeToken(user, newToken, appId);
+                fetched = profileSync.fetch(newToken, correlationId);
+                if (fetched.result() != null) {
+                    ScoutnetTokenCredentialProvider.storeToken(user, newToken, "scoutid-keycloak-" + context.getRealm().getName());
                     log.debugf("[%s] Token refreshed and stored for user: %s", correlationId, user.getUsername());
                 }
-            }
-
-            if (fetchResult == null) {
-                log.infof("[%s] Token invalid and refresh failed for user: %s, falling through to password auth", correlationId, user.getUsername());
-                return false;
+            } else if (!refresh.rejected()) {
+                fetched = new ScoutnetProfileSync.Outcome(null, false);
             }
         }
+        if (fetched.result() == null) {
+            if (fetched.rejected()) {
+                log.infof("[%s] Token invalid and refresh failed for user: %s", correlationId, user.getUsername());
+                return Refresh.REJECTED;
+            }
+            log.warnf("[%s] Scoutnet unavailable for user: %s, keeping the session with the data it has", correlationId, user.getUsername());
+            return Refresh.UNAVAILABLE;
+        }
 
-        // Sync profile data (skips if hash unchanged) and update fetch timestamp
-        profileSync.syncUserProfile(context.getSession(), context.getRealm(), user, fetchResult, correlationId);
-        user.setSingleAttribute(LAST_FETCH_ATTRIBUTE, String.valueOf(System.currentTimeMillis()));
-        return true;
+        // Sync profile data (skips the update if the hash is unchanged) and the fetch timestamp
+        profileSync.syncUserProfile(context.getSession(), context.getRealm(), user, fetched.result(), correlationId);
+        return Refresh.FRESH;
     }
 
     private int getFetchIntervalMinutes(AuthenticationFlowContext context) {
