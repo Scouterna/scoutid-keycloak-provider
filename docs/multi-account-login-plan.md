@@ -45,7 +45,7 @@
 | D31 | A ScoutID password login can act as the person, as an alternative to e-ID. (a) Password login to a member account with a self link resolves to that person and offers its guardian links. (b) A password login with a personnummer username proves that personnummer at Scoutnet-password strength, and can create or find the person user. Each person session records its assurance (`eid` / `scoutnet-password`); policy decides which links each assurance unlocks. |
 | D32 | First case study for a multi-account service: the Joomla plugin `byhq-ab/joomla-hq-oidc`. |
 | D33 | *(Proposed, prototype default)* `scoutid_relation` is always present for every client (`self` included), from a default scope, so a missing claim never silently means "probably self". |
-| D34 | Services must match users on `sub`, never on email (parents and children may share an email) or username. Goes in the service guide. |
+| D34 | Services identify users by the member number, never by `sub` unless it is overwritten with the member number (`sub` is a Keycloak UUID that is not guaranteed to be stable), and never by email (parents and children may share one). Goes in the service guide. |
 | D35 | Like Google: an account whose session has expired stays in the chooser, greyed out with its name, and selecting it opens the password login with the member number prefilled. Explicit "logga ut från alla konton" and "ta bort från den här enheten" remove it. The device cookie stores only the user id for such entries; the name is looked up server-side. |
 | D36 | *(Proposed)* Services can require an authentication level via OIDC `acr_values` / Keycloak's per-client "Minimum ACR value". The chooser shows sessions below the required level greyed out with a step-up action (e.g. "Logga in med BankID"). See scoutid-keycloak `docs/authentication-levels.md`. |
 
@@ -62,6 +62,7 @@
 | R7 | Standard logout (RP-initiated, id_token_hint) ends one session (D8 stands); "Logga ut alla" is the only way to end everything. |
 | R8 | Unknown Scoutnet `relation` values are ignored (warn), never mapped to guardian. The HMAC key is created at startup and on realm creation, with a key id (`<kid>.<base64>`; the cookie's MAC is `<kid>.<hex>`). `findBySelfMember` checks the self link, not just the username. |
 | R9 | Known limits: a child linked as guardian of its own holder is not detected (needs the clear personnummer, never kept; the later self link replaces it); `findOrCreate` of a person can race in two transactions (documented). |
+| R10 | 2026-12-27, corrected by the maintainer: D34 said services must match users on `sub`, never on username. That was wrong; D34 now says member number. |
 
 ## Goal
 
