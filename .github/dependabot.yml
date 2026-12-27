@@ -1,0 +1,38 @@
+# Weekly update pull requests, so the dependencies do not fall behind between the times someone looks.
+#
+# A release must be 14 days old before it is proposed: that gives a compromised or broken publish time
+# to be noticed and pulled. Minor and patch updates arrive as one grouped PR per ecosystem; a major
+# arrives on its own, because it is the one that can break something and wants its own review.
+# Each PR runs the build, the unit tests and the e2e suite (.github/workflows/pr-checks.yml).
+
+version: 2
+updates:
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      # `keycloak.version` in pom.xml is a compile dependency on the Keycloak the image runs. The image
+      # repo (Scouterna/scoutid-keycloak, docker/Dockerfile) drives that version; a PR here only keeps the
+      # provider compiling against it and does not change what is deployed. Merge it together with, or
+      # after, the image update so the two stay in step (the chart's appVersion follows as well).
+      keycloak:
+        patterns: ["org.keycloak:*"]
+      maven-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      actions:
+        patterns: ["*"]

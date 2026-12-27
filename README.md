@@ -339,7 +339,24 @@ release.
 
 Immediately after a release is created, release-please will create a SNAPSHOT
 pull request. We've configured a workflow to automatically merge this since our
-main branch is also our development branch.
+main branch is also our development branch. It enables auto-merge and, if the PR
+is release-please's own and only moves the version to a snapshot, approves it.
+An administrator sets this up once:
+
+1. Settings, General: enable **Allow auto-merge** and **Allow squash merging**.
+2. Settings, Actions, General: enable **Allow GitHub Actions to create and
+   approve pull requests** (first in the organization's settings if it is greyed
+   out here). Without it the run warns and a person has to approve.
+3. Protect `main` and require the pull request checks. Without required status
+   checks the workflow does nothing, since auto-merge would merge at once.
+4. If `main` also requires an approval, enable **dismiss stale pull request
+   approvals when new commits are pushed** and do not require review from code
+   owners. Note that step 2 lets any workflow of this repository approve a PR, so
+   the approval does not protect against someone with write access.
+5. Keep the secret `RELEASE_PLEASE_TOKEN`, which release-please opens its PRs
+   with and which enables auto-merge: after a merge enabled with `GITHUB_TOKEN`,
+   release-please would not run on `main`. Without the secret the snapshot PR is
+   left for a person.
 
 Once a release is created a workflow will automatically build the project and
 publish the resulting jar to the GitHub Packages Maven registry and also add it

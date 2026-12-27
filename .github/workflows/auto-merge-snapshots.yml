@@ -1,20 +1,69 @@
 name: Auto merge snapshot PRs
 
+# Enables auto-merge on release-please's SNAPSHOT pull request and approves it, if it only moves the
+# version. Needs the admin setup in the README, "Commits and releases".
+#
+# Auto-merge is enabled with RELEASE_PLEASE_TOKEN: a merge enabled with GITHUB_TOKEN starts no push
+# workflows, so release-please would not run on main after it.
+
 on:
   pull_request:
     types: [labeled]
     branches:
       - main
 
+permissions: {}
+
 jobs:
   automerge:
+    permissions:
+      contents: write        # merge
+      pull-requests: write   # enable auto-merge, approve
     if: ${{ github.event.label.name == format('autorelease{0} snapshot', ':') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
-      - name: Enable Pull Request Automerge
+      - name: Enable auto-merge and approve
         run: |
-          gh pr merge ${{ github.event.pull_request.number }} --squash --auto
+          # Without required status checks --auto merges at once, so skip it then.
+          required=$({ gh api "repos/$GH_REPO/branches/main" \
+                         --jq '.protection.required_status_checks | (.checks[]?.context, .contexts[]?)'
+                       gh api "repos/$GH_REPO/rules/branches/main" \
+                         --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
+                     } | sort -u)
+          if [ -z "$required" ]; then
+            echo "::warning::main has no required status checks, so auto-merge would merge PR $PR at once. Not enabled."
+            exit 0
+          fi
+          if [ -z "$MERGE_TOKEN" ]; then
+            echo "::warning::auto-merge not enabled: secret RELEASE_PLEASE_TOKEN missing; a GITHUB_TOKEN merge would not run release-please"
+            exit 0
+          fi
+          GH_TOKEN=$MERGE_TOKEN gh pr merge "$PR" --squash --auto
+
+          # Anyone who may label can get here, so approve only what a snapshot PR is: release-please's
+          # own branch, where version numbers are all that change, to -SNAPSHOT ones.
+          diff=$(gh pr diff "$PR")
+          files=$(gh pr diff "$PR" --name-only)
+          removed=$(grep '^-' <<<"$diff" | grep -v '^--- ' || true)
+          added=$(grep '^+' <<<"$diff" | grep -v '^+++ ' || true)
+          versionless() { cut -c2- | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+(-SNAPSHOT)?/VERSION/g'; }
+          if [ "$HEAD_REPO" != "$GH_REPO" ] || [ "$HEAD_REF" != release-please--branches--main ] ||
+             grep -qvxE 'pom\.xml|docker-compose\.yml' <<<"$files" ||
+             [ -z "$added" ] || grep -qv -- '-SNAPSHOT' <<<"$added" ||
+             [ "$(versionless <<<"$removed")" != "$(versionless <<<"$added")" ]; then
+            echo "::warning::PR $PR is not a plain snapshot version bump from release-please. Not approved; a person has to review it."
+            exit 0
+          fi
+          if ! gh pr review "$PR" --approve \
+               --body "Automatic approval of a snapshot version bump. Merging still waits for the required status checks."; then
+            echo "::warning::Could not approve PR $PR. Check 'Allow GitHub Actions to create and approve pull requests' (Settings, Actions, General). If main requires an approval, a person has to approve."
+          fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MERGE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
