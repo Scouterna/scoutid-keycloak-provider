@@ -1,2 +1,3 @@
 se.scouterna.keycloak.ScoutnetAuthenticatorFactory
 se.scouterna.keycloak.ScoutnetCookieAuthenticatorFactory
+se.scouterna.keycloak.ScoutnetFreshnessAuthenticatorFactory

@@ -15,48 +15,48 @@ class ScoutnetCookieAuthenticatorTest {
 
     @Test
     void fetchNeeded_whenNoLastFetch() {
-        assertTrue(authenticator.isFetchNeeded(null, 60));
+        assertTrue(ScoutnetProfileSync.isFetchNeeded(null, 60));
     }
 
     @Test
     void fetchNeeded_whenIntervalExceeded() {
         String twoHoursAgo = String.valueOf(System.currentTimeMillis() - 120 * 60_000L);
-        assertTrue(authenticator.isFetchNeeded(twoHoursAgo, 60));
+        assertTrue(ScoutnetProfileSync.isFetchNeeded(twoHoursAgo, 60));
     }
 
     @Test
     void fetchNotNeeded_whenWithinInterval() {
         String fiveMinutesAgo = String.valueOf(System.currentTimeMillis() - 5 * 60_000L);
-        assertFalse(authenticator.isFetchNeeded(fiveMinutesAgo, 60));
+        assertFalse(ScoutnetProfileSync.isFetchNeeded(fiveMinutesAgo, 60));
     }
 
     @Test
     void fetchNeeded_whenExactlyAtInterval() {
         String exactlyOneHourAgo = String.valueOf(System.currentTimeMillis() - 60 * 60_000L);
-        assertTrue(authenticator.isFetchNeeded(exactlyOneHourAgo, 60));
+        assertTrue(ScoutnetProfileSync.isFetchNeeded(exactlyOneHourAgo, 60));
     }
 
     @Test
     void fetchNeeded_whenInvalidTimestamp() {
-        assertTrue(authenticator.isFetchNeeded("not-a-number", 60));
+        assertTrue(ScoutnetProfileSync.isFetchNeeded("not-a-number", 60));
     }
 
     @Test
     void fetchNeeded_whenZeroInterval() {
         String justNow = String.valueOf(System.currentTimeMillis());
-        assertTrue(authenticator.isFetchNeeded(justNow, 0));
+        assertTrue(ScoutnetProfileSync.isFetchNeeded(justNow, 0));
     }
 
     @Test
     void fetchNotNeeded_whenOneMinuteIntervalAndRecentFetch() {
         String thirtySecondsAgo = String.valueOf(System.currentTimeMillis() - 30_000L);
-        assertFalse(authenticator.isFetchNeeded(thirtySecondsAgo, 1));
+        assertFalse(ScoutnetProfileSync.isFetchNeeded(thirtySecondsAgo, 1));
     }
 
     @Test
     void fetchNeeded_whenOneMinuteIntervalAndOldFetch() {
         String twoMinutesAgo = String.valueOf(System.currentTimeMillis() - 120_000L);
-        assertTrue(authenticator.isFetchNeeded(twoMinutesAgo, 1));
+        assertTrue(ScoutnetProfileSync.isFetchNeeded(twoMinutesAgo, 1));
     }
 
     @Test
