@@ -73,6 +73,43 @@ The configuration is split by concern under `keycloak-config/`:
 - `04-clients.yaml` — local test client (`scout-test-client`) and integration test client (`scout-it-client`)
 
 
+### Data freshness
+
+A service's **security level** is a default client scope: `scoutid-level-low`, `scoutid-level-high`, or neither
+for `standard`.
+
+| Level | Today: Scoutnet data in a token at most | Planned, not built |
+|---|---|---|
+| `low` | 24 hours old | |
+| `standard` | 60 minutes old | |
+| `high` | 15 minutes old; session limits and `max_age` are set per client | two-factor authentication, step-up per login |
+
+The realm attributes `scoutid.freshness.{low,standard,high}.minutes` override the numbers.
+
+- Login and silent authentication: `scoutnet-cookie-authenticator`. A request that demands a new authentication
+  (`prompt=login`, `max_age`, SAML `ForceAuthn`, a `kc_action` that needs a recent login) asks for the password.
+- Identity provider logins: the authenticator `scoutid-freshness-check`, as a required step of the provider's post
+  login flow (the Helm chart declares the flow `ScoutID post broker login`; set it on each identity provider).
+  Without it such a login issues the stored data.
+- Refresh and offline tokens: the client policy executor `scoutid-data-freshness`, which the realm must apply to
+  every client through a client policy (the Helm chart does). Without the policy, refreshed tokens are not
+  checked.
+
+Older data is fetched with the stored Scoutnet key (remember-me). If Scoutnet refuses (the key, or any request
+with a 4xx other than 429), or no key is stored, the refresh fails with `invalid_grant` and a login asks for the
+password. If Scoutnet does not answer (timeout, 5xx, 429), the stored data is used, but only up to a hard cap on
+its age, set per level by `scoutid.freshness.{low,standard,high}.cap.minutes`. The defaults are a maintainer's
+choice to change: standard 24 hours, low 7 days, high 0 (a high level client gets nothing older than its 15 minutes).
+
+To spare Scoutnet and Keycloak's request threads, each node waits at most 3 seconds for a whole answer, runs at
+most 8 such fetches at once and, after an unanswered one, does not ask about that user again for 2 minutes. In all
+three cases the stored data and the cap apply.
+
+Token exchange is refused (ScoutID does not use it, and it would skip these checks).
+
+The executor relies on Keycloak internals that may change between releases: the `TOKEN_REFRESH` client policy
+event firing before the user is loaded. The e2e suite in scoutid-keycloak checks it.
+
 ### Claim overview
 
 | Scope | Claims |
