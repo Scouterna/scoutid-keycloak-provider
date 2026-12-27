@@ -1,1 +1,2 @@
 se.scouterna.keycloak.DataFreshnessExecutorFactory
+se.scouterna.keycloak.consent.ConsentOnCreateExecutorFactory

@@ -158,6 +158,10 @@ For some clients a predictable `sub` is needed — for example to pre-populate m
 | Multivalued | Off |
 | Aggregate attribute values | Off |
 
+## Consent for new clients
+
+The jar also has the client-policy executor `scoutid-consent-on-create`: it switches **Consent required** on when a client is created (admin console, admin API or dynamic client registration) and never touches it again. The policy that applies it is in the Helm chart (`scoutid-config/06-client-policies.yaml`).
+
 ## Debugging and Development
 
 ### Debugging authentication issues
