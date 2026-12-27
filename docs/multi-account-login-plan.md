@@ -48,6 +48,9 @@
 | D34 | Services identify users by the member number, never by `sub` unless it is overwritten with the member number (`sub` is a Keycloak UUID that is not guaranteed to be stable), and never by email (parents and children may share one). Goes in the service guide. |
 | D35 | Like Google: an account whose session has expired stays in the chooser, greyed out with its name, and selecting it opens the password login with the member number prefilled. Explicit "logga ut från alla konton" and "ta bort från den här enheten" remove it. The device cookie stores only the user id for such entries; the name is looked up server-side. |
 | D36 | *(Proposed)* Services can require an authentication level via OIDC `acr_values` / Keycloak's per-client "Minimum ACR value". The chooser shows sessions below the required level greyed out with a step-up action (e.g. "Logga in med BankID"). See scoutid-keycloak `docs/authentication-levels.md`. |
+| D37 | One chooser, like Google's "Choose an account" (supersedes D12 and the UX below where they differ): no "Fortsätt som" page and no "always use this account" setting. The invisible per-website binding replaces the setting: choose once per website, then it is silent. A browser whose only account is signed out shows it greyed. See scoutid-keycloak-provider `docs/multi-account.md`. |
+| D38 | *(Proposed, phase 2+)* Passkeys log a user in as **themselves**; a passkey never creates a guardian link. See "Passkeys". |
+| D39 | *(Proposed, phase 2+)* Separate Scoutnet application ids for ScoutID's own data key and for each guardian's token on a child's account. See "Scoutnet application ids". |
 
 ### Changes after review (prototype)
 
@@ -269,6 +272,49 @@ Suggested retention: about 90 days in Keycloak, longer in central logs, aligned 
 Scouterna's policy once the legal question (D18) is settled. Later, the same events can
 power a "who has logged in as me" view for the child.
 
+## From one account to several
+
+Most browsers hold one account and never see the chooser. There are three ways to get a second one:
+
+1. **Log out.** The account stays in the list, greyed (D35), and the chooser is what the next login shows. "Använd ett
+   annat konto" adds the second person. This is the way for a family sharing a device, and needs nothing from services.
+2. **"Byt konto" in a service** (`prompt=select_account`), then "Använd ett annat konto". Family services should offer it.
+3. **Linked accounts through BankID** (phase 2): after a BankID login the chooser also offers the accounts linked to the
+   person. The BankID button belongs on the chooser page too, not only on the password form.
+
+## Passkeys (phase 2+, D38)
+
+A passkey replaces a password or a BankID round trip, never a proof of who may act for whom.
+
+| Passkey of | Registered | Logs in as |
+|---|---|---|
+| A member account | by the logged in user | that member, instead of the password |
+| A person user | after the first BankID login | that person again, with the links it already has |
+
+A passkey never **creates** a guardian link: that needs the identity BankID verifies. Which assurance a passkey login has,
+and so what it unlocks, follows scoutid-keycloak [authentication levels](https://github.com/Scouterna/scoutid-keycloak/blob/main/docs/authentication-levels.md).
+
+**Constraint:** a passkey login has no password to send to Scoutnet, so it needs a stored Scoutnet key to fetch current
+data. Registering a passkey stores one. If Scoutnet rejects it later, ask for the password once and store a new key.
+
+## Scoutnet application ids (phase 2+, D39)
+
+A Scoutnet token is issued to an `app_id` with a name, and the member sees and can revoke it in Scoutnet. ScoutID needs:
+
+| Token | Held by | `app_id` | Name shown in Scoutnet |
+|---|---|---|---|
+| ScoutID's data key (remember-me, BankID self link, passkey) | the user's own account | `scoutid-keycloak-<realm>` | "ScoutID – håller dina uppgifter uppdaterade" |
+| A guardian's access to a child | the child's account, **one per guardian** | per guardian, e.g. `scoutid-keycloak-<realm>-guardian-<opaque person id>` | names the guardian, e.g. "ScoutID – vårdnadshavare <name>" |
+
+Two guardians is the normal case, so one child account holds two guardian tokens side by side, and each must be
+recognisable in Scoutnet's token list by the guardian's name (in the application name, or else the token or device name).
+Revoking one ends only that guardian's access: the link shows "needs reconnecting", the other guardian's works on.
+The `app_id` carries an opaque id, never a personnummer or a hash of one.
+
+**To verify against the test Scoutnet:** does Scoutnet replace a token with the same `app_id` for the same member? If it
+does, a shared id would let one guardian's login silently end the other's access, so ids must be per guardian; if it does
+not, re-logins would pile up tokens. Also which of the names the member actually sees.
+
 ## Session lifetimes
 
 | Layer | What it is | Lifetime rule |
@@ -413,11 +459,11 @@ UI language: Swedish first, with English strings in the theme as today.
   - *Inloggad* for an account with a live session in this browser;
   - *Via e-legitimation* for an account available through your e-ID but not opened yet;
   - *Förälder/vårdnadshavare* for a guardian-linked account, with an "acting as" hint.
-- Footer actions: **Lägg till konto** (goes to S1), **Logga ut från alla konton**.
+- Last row **Använd ett annat konto** (goes to S1). **Ta bort ett konto** below the list; "Logga ut från alla konton" is
+  on the logout page (D37).
 - Accounts the service does not allow are shown greyed out with a short label, e.g.
   *"Inte tillgängligt här"* (D11). Exact wording to be decided in the theme.
-- **Single-account variant:** with exactly one eligible account and no binding, the page
-  shows "Fortsätt som {name}" with a primary button, plus "Använd ett annat konto" (D12).
+- ~~Single-account variant "Fortsätt som {name}" (D12)~~: removed (D37). One live account is used silently.
 
 **S3 Reconnect needed**: a card state in S2, "Kopplingen behöver förnyas". It appears
 when the child's stored Scoutnet token fails and `/api/refresh_token` also fails. This
@@ -489,7 +535,7 @@ behaviour can be tried.
 |---|---|---|
 | F1 | No accounts in the browser | S1 directly, never an empty chooser |
 | F2 | The website has a binding and its session is alive | Nothing; silent login |
-| F3 | Exactly one eligible account, no binding | "Fortsätt som {name}" (D12) |
+| F3 | Exactly one eligible account, no binding | Nothing; silent login (D37). Signed out or expired: S2 with it greyed |
 | F4 | More than one eligible account, no binding | S2 |
 | F5 | The user presses "switch account" on the website (`prompt=select_account`) | S2, always |
 | F6 | Parent logs in with BankID at a chooser service | S2 with their own account (if they have one) plus linked children. Choosing a child opens the child's session without a password |
