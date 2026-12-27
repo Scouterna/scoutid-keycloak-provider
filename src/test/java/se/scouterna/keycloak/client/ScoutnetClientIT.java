@@ -218,7 +218,7 @@ public class ScoutnetClientIT {
         String originalToken = authResult.getAuthResponse().getToken();
 
         // Refresh the token
-        String refreshedToken = scoutnetClient.refreshToken(originalToken, correlationId);
+        String refreshedToken = scoutnetClient.refreshToken(originalToken, java.time.Duration.ofSeconds(10), correlationId).bodyIfOk();
         assertNotNull(refreshedToken, "Refreshed token should not be null");
         assertFalse(refreshedToken.isEmpty(), "Refreshed token should not be empty");
 

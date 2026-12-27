@@ -7,7 +7,9 @@ import org.keycloak.models.GroupModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
+import se.scouterna.keycloak.ScoutnetProfileSync.StoredKeyFetch.Status;
 import se.scouterna.keycloak.client.ScoutnetClient;
+import se.scouterna.keycloak.client.ScoutnetClient.Reply;
 import se.scouterna.keycloak.client.dto.Group;
 import se.scouterna.keycloak.client.dto.GroupMembership;
 import se.scouterna.keycloak.client.dto.Patrol;
@@ -24,6 +26,7 @@ import se.scouterna.keycloak.model.ScoutnetMemberships.RoleItem;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.*;
 
 public class ScoutnetProfileSync {
@@ -64,15 +67,88 @@ public class ScoutnetProfileSync {
         public String getRolesJson() { return rolesJson; }
     }
 
-    /** Records that the user's data was just fetched from Scoutnet (read by the cookie authenticator's throttle). */
+    /** Outcome of a fetch with the stored key. {@code newToken} is set when the key was rotated: store it. */
+    public record StoredKeyFetch(Status status, FetchResult result, String newToken) {
+        public enum Status {
+            FETCHED,
+            /** Scoutnet refused: the key, or the request made with it (4xx other than 429). */
+            REJECTED,
+            /** No complete answer (timeout, 5xx, 429): the stored data may be used, up to the cap. */
+            UNAVAILABLE
+        }
+    }
+
+    // Short: a token request waits for this, and on failure the stored data is used.
+    private static final Duration STORED_KEY_TIMEOUT = Duration.ofSeconds(3);
+    /** The longest a fetch with the stored key takes: profile, key renewal, profile again, roles. */
+    static final Duration STORED_KEY_FETCH_LIMIT = STORED_KEY_TIMEOUT.multipliedBy(4);
+    private static final ScoutnetGate GATE = new ScoutnetGate(ScoutnetGate.MAX_CONCURRENT, System::nanoTime);
+
+    /** Whether data fetched at {@code lastFetch} (epoch millis, as stored on the user) is too old. */
+    static boolean isFetchNeeded(String lastFetch, int maxAgeMinutes) {
+        if (lastFetch == null) return true;
+
+        try {
+            return System.currentTimeMillis() - Long.parseLong(lastFetch) >= maxAgeMinutes * 60_000L;
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
+
+    /**
+     * Fetches profile and roles with a stored persistent key, rotating the key if Scoutnet no longer
+     * takes it. Does not touch the user. Behind {@link ScoutnetGate}, so it may answer UNAVAILABLE
+     * without asking Scoutnet.
+     */
+    public StoredKeyFetch fetchWithStoredKey(String userId, String token, String correlationId) {
+        return GATE.call(userId, () -> fetch(token, correlationId),
+            fetch -> fetch.status() == Status.UNAVAILABLE, failed(Status.UNAVAILABLE, null));
+    }
+
+    StoredKeyFetch fetch(String token, String correlationId) {
+        Reply profile = scoutnetClient.profile(token, STORED_KEY_TIMEOUT, correlationId);
+        String newToken = null;
+        if (profile.status() == 401 || profile.status() == 403) {
+            Reply refreshed = scoutnetClient.refreshToken(token, STORED_KEY_TIMEOUT, correlationId);
+            if (!refreshed.ok()) return failed(statusOf(refreshed), null);
+            token = newToken = refreshed.body();
+            profile = scoutnetClient.profile(token, STORED_KEY_TIMEOUT, correlationId);
+        }
+        if (!profile.ok()) return failed(statusOf(profile), newToken);
+
+        // Without roles the sync would remove the stored ones, so a partial answer counts as none.
+        Reply roles = scoutnetClient.roles(token, STORED_KEY_TIMEOUT, correlationId);
+        if (!roles.ok()) return failed(statusOf(roles), newToken);
+        FetchResult result = parse(profile.body(), roles.body(), correlationId);
+        if (result == null || result.getRoles() == null) return failed(Status.UNAVAILABLE, newToken);
+        return new StoredKeyFetch(Status.FETCHED, result, newToken);
+    }
+
+    /** A definite "no" (4xx, but not "slow down") is a rejection; anything else may pass. */
+    private static Status statusOf(Reply failed) {
+        int status = failed.status();
+        return status >= 400 && status < 500 && status != 429 ? Status.REJECTED : Status.UNAVAILABLE;
+    }
+
+    private static StoredKeyFetch failed(Status status, String newToken) {
+        return new StoredKeyFetch(status, null, newToken);
+    }
+
+    /** Records that the user's data was just fetched from Scoutnet (read by the freshness checks). */
     static void recordFetch(UserModel user) {
         user.setSingleAttribute(LAST_FETCH_ATTRIBUTE, String.valueOf(System.currentTimeMillis()));
+        GATE.forget(user.getId());
     }
 
     public FetchResult fetchProfileAndRoles(String token, String correlationId) {
         String profileJson = scoutnetClient.getProfileJson(token, correlationId);
         if (profileJson == null) return null;
 
+        return parse(profileJson, scoutnetClient.getRolesJson(token, correlationId), correlationId);
+    }
+
+    /** Null when the profile cannot be parsed; unreadable or missing roles are left null. */
+    private static FetchResult parse(String profileJson, String rolesJson, String correlationId) {
         Profile profile;
         try {
             profile = OBJECT_MAPPER.readValue(profileJson, Profile.class);
@@ -81,7 +157,6 @@ public class ScoutnetProfileSync {
             return null;
         }
 
-        String rolesJson = scoutnetClient.getRolesJson(token, correlationId);
         Roles roles = null;
         if (rolesJson != null) {
             try {

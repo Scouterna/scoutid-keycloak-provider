@@ -9,13 +9,19 @@ import se.scouterna.keycloak.client.dto.ErrorResponse;
 import se.scouterna.keycloak.client.dto.Profile;
 import se.scouterna.keycloak.client.dto.Roles;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 public class ScoutnetClient {
 
@@ -35,6 +41,35 @@ public class ScoutnetClient {
 
     private static final ObjectMapper SHARED_OBJECT_MAPPER = new ObjectMapper()
         .configure(DeserializationFeature.ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT, true);
+
+    private static final Duration LOGIN_TIMEOUT = Duration.ofSeconds(10);
+
+    /**
+     * Sends a request and waits at most {@code timeout} for the whole answer, body included.
+     * (The request's own timeout only covers the time until the response headers.)
+     */
+    static HttpResponse<String> send(HttpRequest request, Duration timeout) throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<String>> response =
+            SHARED_HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        try {
+            return response.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            response.cancel(true); // aborts the exchange
+            throw new HttpTimeoutException("no complete answer within " + timeout.toMillis() + " ms");
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException cause) throw cause;
+            throw new IOException(e.getCause());
+        }
+    }
+
+    /** Scoutnet's answer to a request made with a token. */
+    public record Reply(int status, String body) {
+        static final Reply NO_ANSWER = new Reply(0, null);
+
+        public boolean ok() { return status == 200; }
+
+        public String bodyIfOk() { return ok() ? body : null; }
+    }
 
     public ScoutnetClient() {
         // No instance variables needed - everything is static
@@ -88,11 +123,10 @@ public class ScoutnetClient {
                 .uri(URI.create(AUTH_URL))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .timeout(Duration.ofSeconds(10))
                 .POST(HttpRequest.BodyPublishers.ofString(jsonPayload))
                 .build();
 
-            HttpResponse<String> response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = send(request, LOGIN_TIMEOUT);
             
             if (response.statusCode() == 200) {
                 AuthResponse authResponse = SHARED_OBJECT_MAPPER.readValue(response.body(), AuthResponse.class);
@@ -109,7 +143,7 @@ public class ScoutnetClient {
                 };
                 return AuthResult.failure(authError);
             }
-        } catch (java.net.http.HttpTimeoutException e) {
+        } catch (HttpTimeoutException e) {
             log.errorf("[%s] Scoutnet API timeout during authentication for user %s: %s", correlationId, logUsername, e.getMessage());
             return AuthResult.failure(AuthResult.AuthError.SERVICE_UNAVAILABLE);
         } catch (java.net.ConnectException e) {
@@ -143,36 +177,11 @@ public class ScoutnetClient {
      * Fetches the raw profile JSON for hashing purposes.
      */
     public String getProfileJson(String token, String correlationId) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(PROFILE_URL))
-                .header("Authorization", "Bearer " + token)
-                .header("Accept", "application/json")
-                .timeout(Duration.ofSeconds(10))
-                .GET()
-                .build();
+        return profile(token, LOGIN_TIMEOUT, correlationId).bodyIfOk();
+    }
 
-            HttpResponse<String> response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-            
-            if (response.statusCode() != 200) {
-                String errorType = getErrorType(response.statusCode());
-                String errorDetail = tryParseErrorResponse(response.body());
-                log.warnf("[%s] Scoutnet profile fetch failed. Status: %d, Error: %s, Detail: %s", 
-                    correlationId, response.statusCode(), errorType, errorDetail);
-                return null;
-            }
-            
-            return response.body();
-        } catch (java.net.http.HttpTimeoutException e) {
-            log.errorf("[%s] Scoutnet API timeout during profile fetch: %s", correlationId, e.getMessage());
-            return null;
-        } catch (java.net.ConnectException e) {
-            log.errorf("[%s] Cannot connect to Scoutnet API for profile fetch: %s", correlationId, e.getMessage());
-            return null;
-        } catch (Exception e) {
-            log.errorf("[%s] Unexpected error during Scoutnet profile fetch: %s", correlationId, e.getClass().getSimpleName());
-            return null;
-        }
+    public Reply profile(String token, Duration timeout, String correlationId) {
+        return call("profile fetch", PROFILE_URL, false, token, timeout, correlationId);
     }
 
     /**
@@ -195,74 +204,55 @@ public class ScoutnetClient {
      * Fetches the raw roles JSON for hashing purposes.
      */
     public String getRolesJson(String token, String correlationId) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(ROLES_URL))
-                .header("Authorization", "Bearer " + token)
-                .header("Accept", "application/json")
-                .timeout(Duration.ofSeconds(10))
-                .GET()
-                .build();
+        return roles(token, LOGIN_TIMEOUT, correlationId).bodyIfOk();
+    }
 
-            HttpResponse<String> response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-            
-            if (response.statusCode() != 200) {
-                String errorType = getErrorType(response.statusCode());
-                String errorDetail = tryParseErrorResponse(response.body());
-                log.warnf("[%s] Scoutnet roles fetch failed. Status: %d, Error: %s, Detail: %s", 
-                    correlationId, response.statusCode(), errorType, errorDetail);
-                return null;
-            }
-            
-            return response.body();
-        } catch (java.net.http.HttpTimeoutException e) {
-            log.errorf("[%s] Scoutnet API timeout during roles fetch: %s", correlationId, e.getMessage());
-            return null;
-        } catch (java.net.ConnectException e) {
-            log.errorf("[%s] Cannot connect to Scoutnet API for roles fetch: %s", correlationId, e.getMessage());
-            return null;
-        } catch (Exception e) {
-            log.errorf("[%s] Unexpected error during Scoutnet roles fetch: %s", correlationId, e.getClass().getSimpleName());
-            return null;
-        }
+    public Reply roles(String token, Duration timeout, String correlationId) {
+        return call("roles fetch", ROLES_URL, false, token, timeout, correlationId);
     }
 
     /**
-     * Refreshes a persistent Scoutnet token via /api/refresh_token.
+     * Exchanges a persistent Scoutnet token for a new one via /api/refresh_token.
      *
-     * @return The new token string, or null if refresh failed.
+     * @return the reply; when ok, its body is the new token.
      */
-    public String refreshToken(String currentToken, String correlationId) {
+    public Reply refreshToken(String currentToken, Duration timeout, String correlationId) {
+        Reply reply = call("token refresh", REFRESH_TOKEN_URL, true, currentToken, timeout, correlationId);
+        if (!reply.ok()) return reply;
         try {
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(REFRESH_TOKEN_URL))
-                .header("Authorization", "Bearer " + currentToken)
-                .header("Accept", "application/json")
-                .timeout(Duration.ofSeconds(10))
-                .POST(HttpRequest.BodyPublishers.noBody())
-                .build();
+            AuthResponse auth = SHARED_OBJECT_MAPPER.readValue(reply.body(), AuthResponse.class);
+            if (auth != null && auth.getToken() != null && !auth.getToken().isEmpty()) {
+                return new Reply(200, auth.getToken());
+            }
+        } catch (Exception e) {
+            log.errorf("[%s] Failed to parse token refresh response: %s", correlationId, e.getClass().getSimpleName());
+        }
+        return Reply.NO_ANSWER;
+    }
 
-            HttpResponse<String> response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+    /** A request authorised by a Scoutnet token. Never throws; no answer at all gives status 0. */
+    private Reply call(String what, String url, boolean post, String token, Duration timeout, String correlationId) {
+        try {
+            HttpRequest.Builder request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "application/json");
+            if (post) request.POST(HttpRequest.BodyPublishers.noBody());
+
+            HttpResponse<String> response = send(request.build(), timeout);
 
             if (response.statusCode() != 200) {
-                String errorType = getErrorType(response.statusCode());
-                String errorDetail = tryParseErrorResponse(response.body());
-                log.warnf("[%s] Scoutnet token refresh failed. Status: %d, Error: %s, Detail: %s",
-                    correlationId, response.statusCode(), errorType, errorDetail);
-                return null;
+                log.warnf("[%s] Scoutnet %s failed. Status: %d, Error: %s, Detail: %s", correlationId, what,
+                    response.statusCode(), getErrorType(response.statusCode()), tryParseErrorResponse(response.body()));
             }
-
-            AuthResponse authResponse = SHARED_OBJECT_MAPPER.readValue(response.body(), AuthResponse.class);
-            return authResponse != null ? authResponse.getToken() : null;
-        } catch (java.net.http.HttpTimeoutException e) {
-            log.errorf("[%s] Scoutnet API timeout during token refresh: %s", correlationId, e.getMessage());
-            return null;
+            return new Reply(response.statusCode(), response.body());
+        } catch (HttpTimeoutException e) {
+            log.errorf("[%s] Scoutnet API timeout during %s: %s", correlationId, what, e.getMessage());
         } catch (java.net.ConnectException e) {
-            log.errorf("[%s] Cannot connect to Scoutnet API for token refresh: %s", correlationId, e.getMessage());
-            return null;
+            log.errorf("[%s] Cannot connect to Scoutnet API for %s: %s", correlationId, what, e.getMessage());
         } catch (Exception e) {
-            log.errorf("[%s] Unexpected error during Scoutnet token refresh: %s", correlationId, e.getClass().getSimpleName());
-            return null;
+            log.errorf("[%s] Unexpected error during Scoutnet %s: %s", correlationId, what, e.getClass().getSimpleName());
         }
+        return Reply.NO_ANSWER;
     }
 }
