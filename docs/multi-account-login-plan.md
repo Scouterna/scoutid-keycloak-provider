@@ -50,7 +50,7 @@
 | D36 | *(Proposed)* Services can require an authentication level via OIDC `acr_values` / Keycloak's per-client "Minimum ACR value". The chooser shows sessions below the required level greyed out with a step-up action (e.g. "Logga in med BankID"). See scoutid-keycloak `docs/authentication-levels.md`. |
 | D37 | One chooser, like Google's "Choose an account" (supersedes D12 and the UX below where they differ): no "Fortsätt som" page and no "always use this account" setting. The invisible per-website binding replaces the setting: choose once per website, then it is silent. A browser whose only account is signed out shows it greyed. See scoutid-keycloak-provider `docs/multi-account.md`. |
 | D38 | *(Proposed, phase 2+)* Passkeys log a user in as **themselves**; a passkey never creates a guardian link. See "Passkeys". |
-| D39 | *(Proposed, phase 2+)* Separate Scoutnet application ids for ScoutID's own data key and for each guardian's token on a child's account. See "Scoutnet application ids". |
+| D39 | *(Phase 2+)* Scoutnet application ids: one for ScoutID's own data key, and each guardian's own on a child's account, built from the guardian's BankID name. The same name means the same guardian. See "Scoutnet application ids". |
 
 ### Changes after review (prototype)
 
@@ -304,16 +304,22 @@ A Scoutnet token is issued to an `app_id` with a name, and the member sees and c
 | Token | Held by | `app_id` | Name shown in Scoutnet |
 |---|---|---|---|
 | ScoutID's data key (remember-me, BankID self link, passkey) | the user's own account | `scoutid-keycloak-<realm>` | "ScoutID – håller dina uppgifter uppdaterade" |
-| A guardian's access to a child | the child's account, **one per guardian** | per guardian, e.g. `scoutid-keycloak-<realm>-guardian-<opaque person id>` | names the guardian, e.g. "ScoutID – vårdnadshavare <name>" |
+| A guardian's access to a child | the child's account, **one per guardian** | `scoutid-guardian-<realm>-<slug of the guardian's name>` | "ScoutID – vårdnadshavare <Förnamn Efternamn>" |
 
-Two guardians is the normal case, so one child account holds two guardian tokens side by side, and each must be
-recognisable in Scoutnet's token list by the guardian's name (in the application name, or else the token or device name).
-Revoking one ends only that guardian's access: the link shows "needs reconnecting", the other guardian's works on.
-The `app_id` carries an opaque id, never a personnummer or a hash of one.
+Two guardians is the normal case, so one child account holds two guardian tokens side by side:
 
-**To verify against the test Scoutnet:** does Scoutnet replace a token with the same `app_id` for the same member? If it
-does, a shared id would let one guardian's login silently end the other's access, so ids must be per guardian; if it does
-not, re-logins would pile up tokens. Also which of the names the member actually sees.
+- **Each guardian gets its own app id** when ScoutID requests a token on the child's account. An app id is never reused
+  across guardians.
+- The app id and the name are built from the **name BankID returns** for the guardian. The slug is lowercase ASCII, with
+  å, ä and ö mapped to a, a and o, and every other character mapped to `-`.
+- **Two guardians with the same name count as the same guardian**, and linking again replaces the token. Accepted on
+  purpose.
+- A personnummer (or a hash of one) is never part of an app id or a name.
+- Revoking one guardian's token ends only that guardian's access: the link shows "needs reconnecting", and the other
+  guardian's keeps working.
+
+**To confirm against the test Scoutnet:** a new token request with the same `app_id` for the same member replaces the
+earlier token, which is the intended behaviour here, and the guardian's name is what the member sees in the token list.
 
 ## Session lifetimes
 
