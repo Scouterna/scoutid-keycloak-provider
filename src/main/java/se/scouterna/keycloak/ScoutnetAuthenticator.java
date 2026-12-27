@@ -5,6 +5,7 @@ import org.jboss.logging.Logger;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.Authenticator;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -42,7 +43,7 @@ public class ScoutnetAuthenticator implements Authenticator {
             action(context);
         } else {
             log.debug("Displaying login form for Scoutnet authentication.");
-            context.challenge(context.form().createLoginUsernamePassword());
+            context.challenge(loginForm(context).createLoginUsernamePassword());
         }
     }
 
@@ -133,14 +134,27 @@ public class ScoutnetAuthenticator implements Authenticator {
         context.setUser(user);
         context.getAuthenticationSession().removeAuthNote("username");
         log.infof("[%s] Authentication successful for user: %s (rememberMe=%s)", correlationId, keycloakUsername, rememberMe);
+        onCredentialsAccepted(context, user, rememberMe);
         context.success();
+    }
+
+    /** The form builder of the password page; subclasses add page attributes. */
+    protected LoginFormsProvider loginForm(AuthenticationFlowContext context) {
+        return context.form();
+    }
+
+    /**
+     * Called after Scoutnet accepted the credentials and the user is set, just before {@code context.success()}.
+     * The multi-account login uses it to attach a session of its own. Default: nothing, Keycloak creates the session.
+     */
+    protected void onCredentialsAccepted(AuthenticationFlowContext context, UserModel user, boolean rememberMe) {
     }
 
     private void failAuthentication(AuthenticationFlowContext context, String logUsername, String messageKey, String correlationId) {
         log.warnf("[%s] Authentication failed for user %s: %s", correlationId, logUsername, messageKey);
         context.getEvent().user(logUsername).error("invalid_grant");
         context.failureChallenge(AuthenticationFlowError.INVALID_CREDENTIALS,
-            context.form().setError(messageKey).createLoginUsernamePassword());
+            loginForm(context).setError(messageKey).createLoginUsernamePassword());
     }
 
     private String safeLogUsername(String username, boolean isPersonnummer) {
