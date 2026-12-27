@@ -101,7 +101,8 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
 
     /**
      * Throttled Scoutnet profile re-fetch for a user whose Keycloak session is being reused (also after an identity
-     * provider login).
+     * provider login). Shared with the multi-account chooser, which attaches sessions chosen from the device cookie
+     * instead of the one in KEYCLOAK_IDENTITY.
      *
      * @return true if the data is fresh enough or was refreshed, or Scoutnet does not answer and the stored data is
      *         within the cap; false if a fetch was due but there is no stored token, Scoutnet refused, or the data is
