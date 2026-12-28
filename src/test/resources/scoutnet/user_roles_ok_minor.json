@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "organisation": [],
+    "region": [],
+    "project": [],
+    "network": [],
+    "corps": [],
+    "corpsdistrict": [],
+    "district": [],
+    "group": [],
+    "troop": [],
+    "patrol": {
+      "6001": {
+        "1": "leader"
+      }
+    }
+  }
+}

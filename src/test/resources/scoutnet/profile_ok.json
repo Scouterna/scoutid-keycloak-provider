@@ -1,0 +1,85 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "member_no": 9100001,
+    "username": "9100001",
+    "active": true,
+    "last_login": "2020-01-02 12:00:00",
+    "created_at": "2020-01-01 12:00:00",
+    "title": null,
+    "sex": "2",
+    "dob": "1980-01-01",
+    "first_name": "\u00c5sa",
+    "last_name": "Testsson-\u00c4ngstr\u00f6m",
+    "email": "asa.testsson@example.test",
+    "newsletter": true,
+    "magazine": true,
+    "language": "sv",
+    "avatar_url": null,
+    "addresses": {
+      "1": {
+        "address_type": 1,
+        "valid_from": null,
+        "valid_until": null,
+        "is_primary": true,
+        "address_line1": "\u00c5ngv\u00e4gen 1",
+        "address_line2": "",
+        "address_line3": "",
+        "zip_code": "000 00",
+        "city": "\u00d6rebro",
+        "country_code": "752",
+        "country_name": "Sverige"
+      }
+    },
+    "memberships": {
+      "group": {
+        "999": {
+          "joined_at": "2020-01-01 12:00:00",
+          "group": {
+            "name": "Testk\u00e5ren Alfa",
+            "group_no": 1000
+          },
+          "is_primary": true,
+          "troop": {
+            "name": "Sp\u00e5rarna",
+            "id": 5001
+          },
+          "patrol": null,
+          "roles": {
+            "39": "bm_jeopardizescout"
+          },
+          "payment_info": {
+            "previous_term": {
+              "label": "Test 2026",
+              "status": 1,
+              "status_text": "Ej betald",
+              "invoice_ref": ""
+            },
+            "current_term": {
+              "label": "Test 2026",
+              "status": 1,
+              "status_text": "Ej betald",
+              "invoice_ref": ""
+            }
+          }
+        }
+      }
+    },
+    "contact_info": [],
+    "role_summary": {
+      "39": {
+        "role_id": 39,
+        "role_key": "bm_jeopardizescout",
+        "role_name": "Testroll f\u00f6r \u00c5sa",
+        "assignments": {
+          "group": {
+            "999": 1
+          }
+        }
+      }
+    }
+  }
+}

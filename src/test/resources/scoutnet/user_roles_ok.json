@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "organisation": [],
+    "region": [],
+    "project": [],
+    "network": [],
+    "corps": [],
+    "corpsdistrict": [],
+    "district": [],
+    "group": {
+      "999": {
+        "39": "bm_jeopardizescout"
+      }
+    },
+    "troop": {
+      "5001": {
+        "3": "other_leader"
+      },
+      "5002": {
+        "2": "leader"
+      }
+    },
+    "patrol": []
+  }
+}
