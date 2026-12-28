@@ -153,7 +153,8 @@ public class ScoutnetClient {
             
             if (response.statusCode() == 200) {
                 AuthResponse authResponse = SHARED_OBJECT_MAPPER.readValue(response.body(), AuthResponse.class);
-                return AuthResult.success(authResponse);
+                return authResponse != null ? AuthResult.success(authResponse)
+                    : AuthResult.failure(AuthResult.AuthError.SERVICE_UNAVAILABLE);
             } else {
                 String errorType = getErrorType(response.statusCode());
                 String errorDetail = tryParseErrorResponse(response.body());
