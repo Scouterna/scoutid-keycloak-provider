@@ -69,10 +69,18 @@ public class ScoutnetProfileSync {
 
     /** Outcome of a fetch with the stored key. {@code newToken} is set when the key was rotated: store it. */
     public record StoredKeyFetch(Status status, FetchResult result, String newToken) {
+        /** Without the key and the member's data. */
+        @Override
+        public String toString() {
+            return "StoredKeyFetch[status=" + status + ", renewed=" + (newToken != null) + "]";
+        }
+
         public enum Status {
             FETCHED,
-            /** Scoutnet refused: the key, or the request made with it (4xx other than 429). */
+            /** Scoutnet refused the request (4xx other than 429). The stored key is kept: the cause may be elsewhere. */
             REJECTED,
+            /** The renewal of the key was answered with 401 or 403: the key is revoked. */
+            REVOKED,
             /** No complete answer (timeout, 5xx, 429): the stored data may be used, up to the cap. */
             UNAVAILABLE
         }
@@ -110,7 +118,10 @@ public class ScoutnetProfileSync {
         String newToken = null;
         if (profile.status() == 401 || profile.status() == 403) {
             Reply refreshed = scoutnetClient.refreshToken(token, STORED_KEY_TIMEOUT, correlationId);
-            if (!refreshed.ok()) return failed(statusOf(refreshed), null);
+            if (!refreshed.ok()) {
+                boolean revoked = refreshed.status() == 401 || refreshed.status() == 403;
+                return failed(revoked ? Status.REVOKED : statusOf(refreshed), null);
+            }
             token = newToken = refreshed.body();
             profile = scoutnetClient.profile(token, STORED_KEY_TIMEOUT, correlationId);
         }

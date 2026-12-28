@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.Map;
 
 import static se.scouterna.keycloak.ScoutnetProfileSync.StoredKeyFetch.Status.REJECTED;
+import static se.scouterna.keycloak.ScoutnetProfileSync.StoredKeyFetch.Status.REVOKED;
 import static se.scouterna.keycloak.ScoutnetProfileSync.StoredKeyFetch.Status.UNAVAILABLE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -54,9 +55,12 @@ class ScoutnetFetchStatusTest {
     }
 
     @Test
-    void aRefusedKeyThatCannotBeRenewedIsRejected() {
-        assertEquals(StoredKeyFetch.Status.REJECTED, fetch(reply(401), reply(401), null).status());
-        assertEquals(StoredKeyFetch.Status.UNAVAILABLE, fetch(reply(401), reply(503), null).status());
+    void onlyARenewalAnswered401Or403MeansTheKeyIsRevoked() {
+        Map.of(401, REVOKED, 403, REVOKED, 400, REJECTED, 404, REJECTED, 405, REJECTED, 410, REJECTED, 429, UNAVAILABLE,
+                503, UNAVAILABLE)
+            .forEach((status, expected) ->
+                assertEquals(expected, fetch(reply(401), reply(status), null).status(), "renewal " + status));
+        assertEquals(REJECTED, fetch(reply(404), null, null).status(), "404 on the profile");
     }
 
     @Test

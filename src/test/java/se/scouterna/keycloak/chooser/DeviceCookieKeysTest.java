@@ -17,9 +17,9 @@ class DeviceCookieKeysTest {
     }
 
     @Test
-    void aShortSecretIsIgnored() {
-        DeviceCookieKeys k = new DeviceCookieKeys(Map.of(DeviceCookieKeys.ACTIVE, "too-short"));
-        assertFalse(k.configured());
+    void aShortSecretIsRefused() {
+        assertThrows(IllegalStateException.class,
+            () -> new DeviceCookieKeys(Map.of(DeviceCookieKeys.ACTIVE, "too-short")));
     }
 
     @Test

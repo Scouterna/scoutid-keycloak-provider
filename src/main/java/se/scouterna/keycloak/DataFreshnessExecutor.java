@@ -123,27 +123,30 @@ public class DataFreshnessExecutor implements ClientPolicyExecutorProvider<Clien
         String correlationId = UUID.randomUUID().toString().substring(0, 8);
         try {
             // Read again: a fetch may have finished since the first look.
-            Stored stored = inTransaction(sub -> {
+            Read read = inTransaction(sub -> {
                 UserModel user = sub.users().getUserById(sub.getContext().getRealm(), userId);
                 return user != null && isStaleMember(user, maxAge)
-                    ? new Stored(ScoutnetTokenCredentialProvider.getToken(user)) : null;
+                    ? new Read(ScoutnetTokenStore.INSTANCE.read(sub.getContext().getRealm(), user)) : null;
             });
-            if (stored == null) return Result.FRESH;
-            if (stored.key() == null) return Result.NO_KEY;
+            if (read == null) return Result.FRESH;
+            if (read.stored() == null) return Result.NO_KEY;
 
             ScoutnetProfileSync sync = new ScoutnetProfileSync(new ScoutnetClient(), new ScoutnetGroupManager());
-            ScoutnetProfileSync.StoredKeyFetch fetch = sync.fetchWithStoredKey(userId, stored.key(), correlationId);
-            // A rotated key replaces the old one even if the rest fails.
-            if (fetch.newToken() != null) {
-                inTransaction(sub -> {
-                    UserModel user = sub.users().getUserById(sub.getContext().getRealm(), userId);
-                    ScoutnetTokenCredentialProvider.storeToken(user, fetch.newToken(),
-                        "scoutid-keycloak-" + sub.getContext().getRealm().getName());
-                    return null;
+            ScoutnetProfileSync.StoredKeyFetch fetch = sync.fetchWithStoredKey(userId, read.stored().token(), correlationId);
+            // Committed on its own: a renewed key replaces the old one even if the rest fails.
+            if (ScoutnetTokenStore.changesStored(read.stored(), fetch)) {
+                boolean userGone = inTransaction(sub -> {
+                    RealmModel realm = sub.getContext().getRealm();
+                    UserModel user = sub.users().getUserById(realm, userId);
+                    if (user == null) return true;
+                    ScoutnetTokenStore.INSTANCE.afterFetch(realm, user, read.stored(), fetch);
+                    return false;
                 });
+                // Deleted meanwhile: Keycloak refuses the refresh itself.
+                if (userGone) return Result.FRESH;
             }
             return switch (fetch.status()) {
-                case REJECTED -> Result.REJECTED;
+                case REJECTED, REVOKED -> Result.REJECTED;
                 case UNAVAILABLE -> {
                     log.warnf("[%s] Scoutnet unavailable (user id %s)", correlationId, userId);
                     yield Result.UNAVAILABLE;
@@ -151,6 +154,7 @@ public class DataFreshnessExecutor implements ClientPolicyExecutorProvider<Clien
                 case FETCHED -> inTransaction(sub -> {
                     RealmModel realm = sub.getContext().getRealm();
                     UserModel user = sub.users().getUserById(realm, userId);
+                    if (user == null) return Result.FRESH;
                     sync.syncUserProfile(sub, realm, user, fetch.result(), correlationId);
                     ScoutnetProfileSync.recordFetch(user);
                     return Result.FRESH;
@@ -163,8 +167,8 @@ public class DataFreshnessExecutor implements ClientPolicyExecutorProvider<Clien
         }
     }
 
-    /** Wraps the key, so that "nothing to do" and "no key" differ. */
-    private record Stored(String key) {
+    /** Wraps the stored key, so that "nothing to do" and "no key" differ. */
+    private record Read(ScoutnetTokenStore.Stored stored) {
     }
 
     private <T> T inTransaction(Function<KeycloakSession, T> task) {
