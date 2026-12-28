@@ -165,6 +165,12 @@ Backups taken before still hold the clear text until they expire, and these toke
 retention of pre-release backups, or delete them, once the release is settled. (An earlier version cannot use an encrypted token:
 after a rollback those members type their password once.)
 
+Scoutnet ties a token to the `User-Agent` that asked for it, and a login without an `app_id` revokes the member's
+earlier tokens of that agent. The provider therefore sends `ScoutID-Keycloak` for stored tokens and
+`ScoutID-Keycloak-login` for logins without "remember me". Changing the first name drops every stored token.
+Tokens stored by a release that sent Java's default agent are dropped the first time they are used: those members
+log in with their password once.
+
 ### Claim overview
 
 | Scope | Claims |
