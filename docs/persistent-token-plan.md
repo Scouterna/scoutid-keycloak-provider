@@ -24,7 +24,7 @@ Completed. The cookie authenticator validates the SSO cookie itself via `Authent
 
 - Create `ScoutnetTokenCredentialProvider` implementing `CredentialProvider<CredentialModel>`
   - Custom credential type: `"scoutnet-token"`
-  - `secretData`: the persistent JWT token (encrypted at rest by Keycloak's credential store)
+  - `secretData`: the persistent JWT token (encrypted by the provider, see README "Stored Scoutnet tokens"; Keycloak's credential store does not encrypt)
   - `credentialData`: metadata — `app_id`, creation timestamp
 - Register via `META-INF/services/org.keycloak.credential.CredentialProviderFactory`
 - In `ScoutnetAuthenticator.action()`, after successful login, store/update the token via this provider (not as a user attribute)

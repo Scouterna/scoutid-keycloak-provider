@@ -8,6 +8,9 @@ services:
       KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/certs/keycloak.key.pem
       KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/certs/keycloak.cert.pem
       SCOUTNET_BASE_URL: https://scoutnet.se
+      # Public values for local development only. Never use them anywhere else.
+      SCOUTID_DEVICE_COOKIE_SECRET: dev-only-not-for-production-device-cookie-secret
+      SCOUTID_TOKEN_KEY: dev-only-not-for-production-token-encryption-key
     ports:
       - "8080:8080"
       - "8443:8443"

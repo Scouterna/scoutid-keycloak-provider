@@ -82,7 +82,10 @@ The device cookie `SCOUTID_DEVICE` is HMAC-SHA256 signed with a secret from the 
 - `SCOUTID_DEVICE_COOKIE_SECRET_PREVIOUS` (optional): still verifies, never signs. Rotation: new secret in
   `..._SECRET`, old one in `..._PREVIOUS`, and remove the old one 90 days later, the lifetime of a cookie. A cookie
   signed with the previous key is rewritten with the active one at its next use; a browser not seen in those 90 days has
-  no cookie left. The key id in the cookie is derived from the secret.
+  no cookie left. The key id in the cookie is derived from the secret, with a label of its own.
+- A blank variable counts as unset. A secret that is set but shorter than 32 characters stops Keycloak from
+  starting, so that a rolling restart does not replace working instances with ones that refuse every login. The same
+  holds for `SCOUTID_TOKEN_KEY` (README, "Stored Scoutnet tokens").
 - Without a secret nobody can log in through the `ScoutID login` flow (error page, ERROR log; WARN at startup); the
   chart therefore requires it. The admin console uses Keycloak's own flow and is not affected. A cookie that is not signed by a known key (tampered, foreign, rotated away) is ignored as if absent.
 
