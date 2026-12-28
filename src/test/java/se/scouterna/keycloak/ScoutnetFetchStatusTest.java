@@ -64,6 +64,15 @@ class ScoutnetFetchStatusTest {
     }
 
     @Test
+    void anAnswerWithoutAMemberIsNoProfile() {
+        for (String body : new String[] {"null", "false", "true", "1", "\"text\"", "[]", "{}", "<html>"}) {
+            StoredKeyFetch fetch = fetch(new Reply(200, body), null, new Reply(200, "{}"));
+            assertEquals(UNAVAILABLE, fetch.status(), body);
+            assertNull(fetch.result(), body);
+        }
+    }
+
+    @Test
     void aRenewedKeyIsReturnedEvenWhenTheFetchFails() {
         StoredKeyFetch fetch = fetch(reply(403), new Reply(200, "new-key"), null);
         assertEquals(StoredKeyFetch.Status.REJECTED, fetch.status(), "refused with the new key too");

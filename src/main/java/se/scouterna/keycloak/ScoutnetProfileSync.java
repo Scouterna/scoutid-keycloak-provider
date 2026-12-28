@@ -167,6 +167,11 @@ public class ScoutnetProfileSync {
             log.errorf("[%s] Could not parse profile JSON: %s", correlationId, e.getClass().getSimpleName());
             return null;
         }
+        // Scoutnet may answer with any JSON value: "null", "[]" and "{}" are no member's profile either.
+        if (profile == null || profile.getMemberNo() <= 0) {
+            log.errorf("[%s] Scoutnet answered without a member profile", correlationId);
+            return null;
+        }
 
         Roles roles = null;
         if (rolesJson != null) {
