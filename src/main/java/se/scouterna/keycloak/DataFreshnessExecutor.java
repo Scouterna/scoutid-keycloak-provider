@@ -133,7 +133,7 @@ public class DataFreshnessExecutor implements ClientPolicyExecutorProvider<Clien
 
             ScoutnetProfileSync sync = new ScoutnetProfileSync(new ScoutnetClient(), new ScoutnetGroupManager());
             ScoutnetProfileSync.StoredKeyFetch fetch = sync.fetchWithStoredKey(userId, read.stored().token(), correlationId);
-            // Committed on its own: a renewed key replaces the old one even if the rest fails.
+            // Committed on its own: a dead key is deleted even though the refresh is then refused.
             if (ScoutnetTokenStore.changesStored(read.stored(), fetch)) {
                 boolean userGone = inTransaction(sub -> {
                     RealmModel realm = sub.getContext().getRealm();

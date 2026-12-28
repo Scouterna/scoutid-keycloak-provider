@@ -1,10 +1,13 @@
 package se.scouterna.keycloak;
 
 import org.junit.jupiter.api.Test;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import se.scouterna.keycloak.ScoutnetProfileSync.StoredKeyFetch;
 import se.scouterna.keycloak.client.ScoutnetClient;
 import se.scouterna.keycloak.client.ScoutnetClient.Reply;
 
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.Map;
 
@@ -13,22 +16,18 @@ import static se.scouterna.keycloak.ScoutnetProfileSync.StoredKeyFetch.Status.RE
 import static se.scouterna.keycloak.ScoutnetProfileSync.StoredKeyFetch.Status.UNAVAILABLE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** How Scoutnet's answers to a fetch with the stored key are told apart. */
 class ScoutnetFetchStatusTest {
 
     private static final String PROFILE = "{\"member_no\":9100001}";
 
-    private static StoredKeyFetch fetch(Reply profile, Reply refresh, Reply roles) {
+    private static StoredKeyFetch fetch(Reply profile, Reply roles) {
         ScoutnetClient client = new ScoutnetClient() {
             @Override
             public Reply profile(String token, Duration timeout, String correlationId) {
                 return profile;
-            }
-
-            @Override
-            public Reply refreshToken(String token, Duration timeout, String correlationId) {
-                return refresh;
             }
 
             @Override
@@ -40,42 +39,73 @@ class ScoutnetFetchStatusTest {
     }
 
     private static Reply reply(int status) {
-        return new Reply(status, status == 200 ? "{}" : null);
+        return new Reply(status, null, status == 200 ? "{}" : null);
+    }
+
+    private static Reply ok(String body) {
+        return new Reply(200, "application/json", body);
+    }
+
+    /** The answer on the profile, and on the roles after a good profile. */
+    private static void assertStatus(StoredKeyFetch.Status expected, Reply failed, String what) {
+        assertEquals(expected, fetch(failed, null).status(), "profile: " + what);
+        StoredKeyFetch roles = fetch(ok(PROFILE), failed);
+        assertEquals(expected, roles.status(), "roles: " + what);
+        assertNull(roles.result(), "nothing to sync, so the stored roles stay");
     }
 
     @Test
     void aDefiniteNoIsARejectionAndAnythingElseIsNot() {
-        Map.of(400, REJECTED, 404, REJECTED, 410, REJECTED, 429, UNAVAILABLE, 500, UNAVAILABLE, 503, UNAVAILABLE, 0, UNAVAILABLE)
-            .forEach((status, expected) -> {
-                assertEquals(expected, fetch(reply(status), null, null).status(), "profile " + status);
-                StoredKeyFetch roles = fetch(new Reply(200, PROFILE), null, reply(status));
-                assertEquals(expected, roles.status(), "roles " + status);
-                assertNull(roles.result(), "nothing to sync, so the stored roles stay");
-            });
+        Map.of(400, REJECTED, 401, REJECTED, 403, REJECTED, 404, REJECTED, 410, REJECTED, 429, UNAVAILABLE,
+                500, UNAVAILABLE, 503, UNAVAILABLE, 0, UNAVAILABLE)
+            .forEach((status, expected) -> assertStatus(expected, reply(status), String.valueOf(status)));
     }
 
     @Test
-    void onlyARenewalAnswered401Or403MeansTheKeyIsRevoked() {
-        Map.of(401, REVOKED, 403, REVOKED, 400, REJECTED, 404, REJECTED, 405, REJECTED, 410, REJECTED, 429, UNAVAILABLE,
-                503, UNAVAILABLE)
-            .forEach((status, expected) ->
-                assertEquals(expected, fetch(reply(401), reply(status), null).status(), "renewal " + status));
-        assertEquals(REJECTED, fetch(reply(404), null, null).status(), "404 on the profile");
+    void scoutnetsOwn401MeansTheKeyIsDead() throws Exception {
+        for (String name : new String[] {"profile_invalid_token", "profile_unrecognised_token"}) {
+            assertStatus(REVOKED, recorded(name), name);
+        }
+        assertStatus(REVOKED, new Reply(401, "application/json; charset=utf-8", "{\"err\":\"Invalid token\"}"), "charset");
+        assertStatus(REVOKED, new Reply(401, "application/json", "{\"err\":\"Token expired\"}"), "another wording");
+    }
+
+    @Test
+    void onlyThatAnswerMeansTheKeyIsDead() throws Exception {
+        String err = recorded("profile_invalid_token").body();
+        assertStatus(REJECTED, new Reply(401, "text/html", "<html>401 Authorization Required</html>"), "a proxy's page");
+        assertStatus(REJECTED, new Reply(401, "text/html", err), "not JSON by type");
+        assertStatus(REJECTED, new Reply(401, null, err), "no content type");
+        for (String body : new String[] {null, "", "<html>", "null", "[]", "{}", "{\"err\":1}", "{\"message\":\"no\"}"}) {
+            assertStatus(REJECTED, new Reply(401, "application/json", body), body);
+        }
+        assertStatus(REJECTED, new Reply(403, "application/json", err), "403");
+        assertStatus(UNAVAILABLE, new Reply(503, "application/json", err), "503");
+    }
+
+    @Test
+    void scoutnetReceivingNoTokenKeepsTheKey() throws Exception {
+        // one was sent, so something on the way stripped it
+        Reply noToken = recorded("profile_no_token");
+        assertTrue(noToken.tokenNotReceived());
+        assertStatus(REJECTED, noToken, "no token received");
+    }
+
+    private static Reply recorded(String name) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        try (InputStream in = ScoutnetFetchStatusTest.class.getResourceAsStream("/scoutnet/" + name + ".json")) {
+            JsonNode answer = mapper.readTree(in);
+            return new Reply(answer.get("status").asInt(), answer.get("headers").get("content-type").asText(),
+                mapper.writeValueAsString(answer.get("body")));
+        }
     }
 
     @Test
     void anAnswerWithoutAMemberIsNoProfile() {
         for (String body : new String[] {"null", "false", "true", "1", "\"text\"", "[]", "{}", "<html>"}) {
-            StoredKeyFetch fetch = fetch(new Reply(200, body), null, new Reply(200, "{}"));
+            StoredKeyFetch fetch = fetch(ok(body), ok("{}"));
             assertEquals(UNAVAILABLE, fetch.status(), body);
             assertNull(fetch.result(), body);
         }
-    }
-
-    @Test
-    void aRenewedKeyIsReturnedEvenWhenTheFetchFails() {
-        StoredKeyFetch fetch = fetch(reply(403), new Reply(200, "new-key"), null);
-        assertEquals(StoredKeyFetch.Status.REJECTED, fetch.status(), "refused with the new key too");
-        assertEquals("new-key", fetch.newToken());
     }
 }

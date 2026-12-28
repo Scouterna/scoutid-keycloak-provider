@@ -27,7 +27,7 @@ class RecordedResponsesTest {
 
     @Test
     void aTokenAndItsMember() throws Exception {
-        for (String name : new String[] {"authenticate_ok", "authenticate_ok_minor", "refresh_token_ok"}) {
+        for (String name : new String[] {"authenticate_ok", "authenticate_ok_minor"}) {
             AuthResponse auth = body(name, AuthResponse.class);
 
             assertFalse(auth.getToken().isEmpty(), name);

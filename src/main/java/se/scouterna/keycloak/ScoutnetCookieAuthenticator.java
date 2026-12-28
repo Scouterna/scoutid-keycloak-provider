@@ -160,7 +160,7 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
 
         switch (fetch.status()) {
             case REJECTED, REVOKED -> {
-                log.infof("[%s] Token invalid and refresh failed for user: %s, falling through to password auth", correlationId, user.getUsername());
+                log.infof("[%s] Scoutnet refused the request with the stored token for user: %s, falling through to password auth", correlationId, user.getUsername());
                 return false;
             }
             // Step 5: Sync profile data (skips if hash unchanged) and update fetch timestamp
