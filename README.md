@@ -48,6 +48,9 @@ docker compose up # add -d to run in background (daemonized)
 docker compose down
 ```
 
+`docker-compose.yml` sets `SCOUTID_DEVICE_COOKIE_SECRET` and `SCOUTID_TOKEN_KEY` to fixed, public values so that the
+login flow runs and tokens can be stored. They are for local development only; never use them anywhere else.
+
 Access the keycloak instance on localhost:8080 with default credentials (admin:admin).
 
 ## Compiling the provider package
@@ -109,6 +112,58 @@ Token exchange is refused (ScoutID does not use it, and it would skip these chec
 
 The executor relies on Keycloak internals that may change between releases: the `TOKEN_REFRESH` client policy
 event firing before the user is loaded. The e2e suite in scoutid-keycloak checks it.
+
+### Stored Scoutnet tokens
+
+With remember-me the provider keeps the member's Scoutnet token, which does not expire, as a credential of type
+`scoutnet-token`. Keycloak does not encrypt credentials, so the provider does: the secret value is
+`v1.<kid>.<base64url(iv | ciphertext | tag)>`, AES-256-GCM with a random IV per write, authenticated against the realm
+and user id. The AES key is HKDF-SHA256 of the secret in the environment:
+
+- `SCOUTID_TOKEN_KEY`, 32 characters or more, random (`openssl rand -base64 48`). Do not reuse the device cookie
+  secret. The chart takes it from an existing Kubernetes Secret (`scoutid.tokenKey.*`).
+- `SCOUTID_TOKEN_KEY_PREVIOUS` (optional): decrypts, never encrypts.
+
+The token is deleted only when Scoutnet has revoked it: `/api/refresh_token` answers 401 or 403. Any other refusal
+(another 4xx, for example from a wrong `SCOUTNET_BASE_URL` or a proxy) refuses the login or refresh and keeps the
+token. A blank variable counts as unset; a key that is set but shorter than 32 characters stops Keycloak from
+starting.
+
+**What this protects:** copies of the database, its backups and replicas, and `kc.sh export` files. **What it does
+not:** somebody who has both the database and the key (a shell in the pod, read access to the Kubernetes Secret, an
+etcd backup next to a database backup), or a live, compromised Keycloak.
+
+**Without a usable key** Keycloak runs and password login works, but no token is stored and stored ones are not used:
+once the data is too old, silent login shows the password form and a token refresh fails with `invalid_grant`. A WARN
+is logged at startup and, at most once a minute, when a token is skipped.
+
+**Rotation.**
+
+1. Set `SCOUTID_TOKEN_KEY` to a new secret and `SCOUTID_TOKEN_KEY_PREVIOUS` to the old one, and restart. A token moves
+   to the new key the next time it is used successfully. (During a rolling restart, instances that do not know the new
+   key yet treat tokens written with it as missing. To avoid that, first roll out the new secret as `..._PREVIOUS`.)
+2. Keep the previous key for as long as a stored token may still be used: the longest remember-me or offline session.
+3. Remove `..._PREVIOUS` and destroy the old key. Members whose token had not moved type their password once. Backups
+   made with the old key can no longer be decrypted, which matters because the tokens do not expire.
+
+**A lost or replaced key** (without `..._PREVIOUS`) costs the same: each member enters the password once. Nobody is
+locked out.
+
+**Rolling out the first version with encryption**, instances of the old version send an encrypted value to Scoutnet
+and are refused: that member types the password once, or a token refresh fails with `invalid_grant`. Nothing is
+deleted, and rolling back is safe in the same way.
+
+**Tokens stored in clear text** by earlier versions are encrypted the first time they are read. Members who do not
+come back keep a clear text row. Delete those 30 days after the release (by then a rollback is out of the question
+and most active members have been back), in the Keycloak database and then clear the user cache (Realm settings, or restart):
+
+```sql
+DELETE FROM credential WHERE type = 'scoutnet-token' AND secret_data NOT LIKE 'v1.%';
+```
+
+Backups taken before still hold the clear text until they expire, and these tokens do not expire: shorten the
+retention of pre-release backups, or delete them, once the release is settled. (An earlier version cannot use an encrypted token:
+after a rollback those members type their password once.)
 
 ### Claim overview
 
