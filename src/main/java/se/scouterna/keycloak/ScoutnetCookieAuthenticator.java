@@ -148,22 +148,18 @@ public class ScoutnetCookieAuthenticator implements Authenticator {
         }
 
         // Step 3: Retrieve stored persistent token
-        String token = ScoutnetTokenCredentialProvider.getToken(user);
-        if (token == null) {
-            log.debugf("[%s] No stored Scoutnet token for user: %s, falling through to password auth", correlationId, user.getUsername());
+        ScoutnetTokenStore.Stored stored = ScoutnetTokenStore.INSTANCE.read(context.getRealm(), user);
+        if (stored == null) {
+            log.debugf("[%s] No usable stored Scoutnet token for user: %s, falling through to password auth", correlationId, user.getUsername());
             return false;
         }
 
         // Step 4: Fetch fresh profile with stored token
-        ScoutnetProfileSync.StoredKeyFetch fetch = profileSync.fetchWithStoredKey(user.getId(), token, correlationId);
-        if (fetch.newToken() != null) {
-            String appId = "scoutid-keycloak-" + context.getRealm().getName();
-            ScoutnetTokenCredentialProvider.storeToken(user, fetch.newToken(), appId);
-            log.debugf("[%s] Token refreshed and stored for user: %s", correlationId, user.getUsername());
-        }
+        ScoutnetProfileSync.StoredKeyFetch fetch = profileSync.fetchWithStoredKey(user.getId(), stored.token(), correlationId);
+        ScoutnetTokenStore.INSTANCE.afterFetch(context.getRealm(), user, stored, fetch);
 
         switch (fetch.status()) {
-            case REJECTED -> {
+            case REJECTED, REVOKED -> {
                 log.infof("[%s] Token invalid and refresh failed for user: %s, falling through to password auth", correlationId, user.getUsername());
                 return false;
             }

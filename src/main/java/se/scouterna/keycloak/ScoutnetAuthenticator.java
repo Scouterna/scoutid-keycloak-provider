@@ -20,7 +20,7 @@ import java.util.UUID;
 
 /**
  * Keycloak Authenticator that validates credentials against the Scoutnet API.
- * Requests a persistent token (via app_id) and stores it securely using Keycloak's credential store.
+ * Requests a persistent token (via app_id) and stores it encrypted ({@link ScoutnetTokenStore}).
  */
 public class ScoutnetAuthenticator implements Authenticator {
 
@@ -71,7 +71,7 @@ public class ScoutnetAuthenticator implements Authenticator {
         String appId = null;
         String deviceName = null;
         if (rememberMe) {
-            appId = "scoutid-keycloak-" + context.getRealm().getName();
+            appId = ScoutnetTokenStore.appId(context.getRealm());
             deviceName = context.getUriInfo().getBaseUri().toString();
         }
         AuthResult authResult = scoutnetClient.authenticate(username, password, logUsername, appId, APP_NAME, deviceName, correlationId);
@@ -124,11 +124,12 @@ public class ScoutnetAuthenticator implements Authenticator {
         profileSync.syncUserProfile(context.getSession(), context.getRealm(), user, fetchResult, correlationId);
         ScoutnetProfileSync.recordFetch(user);
 
-        // Step 5: Store persistent token securely (only if remember-me was checked)
+        // Step 5: Store the persistent token, encrypted (only if remember-me was checked)
         if (rememberMe) {
-            ScoutnetTokenCredentialProvider.storeToken(user, authResponse.getToken(), appId);
+            if (ScoutnetTokenStore.INSTANCE.store(context.getRealm(), user, authResponse.getToken())) {
+                log.debugf("[%s] Stored persistent Scoutnet token for user: %s", correlationId, keycloakUsername);
+            }
             context.getAuthenticationSession().setAuthNote("remember_me", "true");
-            log.debugf("[%s] Stored persistent Scoutnet token for user: %s", correlationId, keycloakUsername);
         }
 
         context.setUser(user);
