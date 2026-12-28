@@ -29,7 +29,6 @@ public class ScoutnetClient {
     private static final Logger log = Logger.getLogger(ScoutnetClient.class);
     private static final String SCOUTNET_BASE_URL = System.getenv().getOrDefault("SCOUTNET_BASE_URL", "https://scoutnet.se");
     private static final String AUTH_URL = SCOUTNET_BASE_URL + "/api/authenticate";
-    private static final String REFRESH_TOKEN_URL = SCOUTNET_BASE_URL + "/api/refresh_token";
     private static final String PROFILE_URL = SCOUTNET_BASE_URL + "/api/get/profile";
     private static final String ROLES_URL = SCOUTNET_BASE_URL + "/api/get/user_roles";
     
@@ -53,7 +52,7 @@ public class ScoutnetClient {
 
     /**
      * The User-Agent of a token that {@code authenticate} just returned: a persistent one names its app_id in the JWT
-     * payload. Not for renewed tokens, which do not: everything done with a stored token uses the persistent name.
+     * payload.
      */
     static String loginUserAgent(String token) {
         try {
@@ -85,10 +84,41 @@ public class ScoutnetClient {
     }
 
     /** Scoutnet's answer to a request made with a token. */
-    public record Reply(int status, String body) {
-        static final Reply NO_ANSWER = new Reply(0, null);
+    public record Reply(int status, String contentType, String body) {
+        static final Reply NO_ANSWER = new Reply(0, null, null);
 
         public boolean ok() { return status == 200; }
+
+        /** Scoutnet's {@code err} when it has no token to judge: none, an empty one or another scheme. */
+        private static final String NO_TOKEN_RECEIVED = "Valid token required for this URI";
+
+        /**
+         * Whether Scoutnet says that the token it received is dead: 401 with its error body, {@code {"err":"..."}} as
+         * JSON. A 401 without it (a proxy, an HTML page) says nothing about the token, and nor does
+         * {@link #tokenNotReceived}. Any other reason counts, as Scoutnet's wording for dead tokens may vary.
+         */
+        public boolean tokenRefused() {
+            String error = scoutnetError();
+            return error != null && !error.equals(NO_TOKEN_RECEIVED);
+        }
+
+        /** Scoutnet says it got no token. One was sent, so something on the way stripped it. */
+        public boolean tokenNotReceived() {
+            return NO_TOKEN_RECEIVED.equals(scoutnetError());
+        }
+
+        /** The {@code err} of a 401 in Scoutnet's JSON form, or null. */
+        private String scoutnetError() {
+            if (status != 401 || body == null || contentType == null
+                    || !contentType.split(";")[0].strip().equalsIgnoreCase("application/json")) {
+                return null;
+            }
+            try {
+                return SHARED_OBJECT_MAPPER.readTree(body).path("err").textValue();
+            } catch (IOException e) {
+                return null;
+            }
+        }
 
         public String bodyIfOk() { return ok() ? body : null; }
     }
@@ -201,12 +231,12 @@ public class ScoutnetClient {
      * Fetches the raw profile JSON for hashing purposes, with the token of a login just made.
      */
     public String getProfileJson(String token, String correlationId) {
-        return call("profile fetch", PROFILE_URL, false, token, loginUserAgent(token), LOGIN_TIMEOUT, correlationId).bodyIfOk();
+        return call("profile fetch", PROFILE_URL, token, loginUserAgent(token), LOGIN_TIMEOUT, correlationId).bodyIfOk();
     }
 
     /** With a stored token. */
     public Reply profile(String token, Duration timeout, String correlationId) {
-        return call("profile fetch", PROFILE_URL, false, token, PERSISTENT_USER_AGENT, timeout, correlationId);
+        return call("profile fetch", PROFILE_URL, token, PERSISTENT_USER_AGENT, timeout, correlationId);
     }
 
     /**
@@ -229,44 +259,22 @@ public class ScoutnetClient {
      * Fetches the raw roles JSON for hashing purposes, with the token of a login just made.
      */
     public String getRolesJson(String token, String correlationId) {
-        return call("roles fetch", ROLES_URL, false, token, loginUserAgent(token), LOGIN_TIMEOUT, correlationId).bodyIfOk();
+        return call("roles fetch", ROLES_URL, token, loginUserAgent(token), LOGIN_TIMEOUT, correlationId).bodyIfOk();
     }
 
     /** With a stored token. */
     public Reply roles(String token, Duration timeout, String correlationId) {
-        return call("roles fetch", ROLES_URL, false, token, PERSISTENT_USER_AGENT, timeout, correlationId);
-    }
-
-    /**
-     * Exchanges a persistent Scoutnet token for a new one via /api/refresh_token.
-     *
-     * @return the reply; when ok, its body is the new token.
-     */
-    public Reply refreshToken(String currentToken, Duration timeout, String correlationId) {
-        Reply reply = call("token refresh", REFRESH_TOKEN_URL, true, currentToken, PERSISTENT_USER_AGENT, timeout,
-            correlationId);
-        if (!reply.ok()) return reply;
-        try {
-            AuthResponse auth = SHARED_OBJECT_MAPPER.readValue(reply.body(), AuthResponse.class);
-            if (auth != null && auth.getToken() != null && !auth.getToken().isEmpty()) {
-                return new Reply(200, auth.getToken());
-            }
-        } catch (Exception e) {
-            log.errorf("[%s] Failed to parse token refresh response: %s", correlationId, e.getClass().getSimpleName());
-        }
-        return Reply.NO_ANSWER;
+        return call("roles fetch", ROLES_URL, token, PERSISTENT_USER_AGENT, timeout, correlationId);
     }
 
     /** A request authorised by a Scoutnet token. Never throws; no answer at all gives status 0. */
-    private Reply call(String what, String url, boolean post, String token, String userAgent, Duration timeout,
-                       String correlationId) {
+    private Reply call(String what, String url, String token, String userAgent, Duration timeout, String correlationId) {
         try {
             HttpRequest.Builder request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .header("Authorization", "Bearer " + token)
                 .header("User-Agent", userAgent)
                 .header("Accept", "application/json");
-            if (post) request.POST(HttpRequest.BodyPublishers.noBody());
 
             HttpResponse<String> response = send(request.build(), timeout);
 
@@ -274,7 +282,13 @@ public class ScoutnetClient {
                 log.warnf("[%s] Scoutnet %s failed. Status: %d, Error: %s, Detail: %s", correlationId, what,
                     response.statusCode(), getErrorType(response.statusCode()), tryParseErrorResponse(response.body()));
             }
-            return new Reply(response.statusCode(), response.body());
+            Reply reply = new Reply(response.statusCode(),
+                response.headers().firstValue("Content-Type").orElse(null), response.body());
+            if (reply.tokenNotReceived()) {
+                log.warnf("[%s] Scoutnet got no token for the %s although one was sent: something on the way, such as a "
+                    + "proxy, strips the Authorization header. A stored token is kept.", correlationId, what);
+            }
+            return reply;
         } catch (HttpTimeoutException e) {
             log.errorf("[%s] Scoutnet API timeout during %s: %s", correlationId, what, e.getMessage());
         } catch (java.net.ConnectException e) {

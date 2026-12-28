@@ -124,10 +124,14 @@ and user id. The AES key is HKDF-SHA256 of the secret in the environment:
   secret. The chart takes it from an existing Kubernetes Secret (`scoutid.tokenKey.*`).
 - `SCOUTID_TOKEN_KEY_PREVIOUS` (optional): decrypts, never encrypts.
 
-The token is deleted only when Scoutnet has revoked it: `/api/refresh_token` answers 401 or 403. Any other refusal
-(another 4xx, for example from a wrong `SCOUTNET_BASE_URL` or a proxy) refuses the login or refresh and keeps the
-token. A blank variable counts as unset; a key that is set but shorter than 32 characters stops Keycloak from
-starting.
+The token is deleted only when Scoutnet says it is dead: the profile or roles request is answered 401 with Scoutnet's
+error body (`{"err": "..."}`, `application/json`). Any other refusal (a 401 without that body, 403 or another 4xx, for
+example from a wrong `SCOUTNET_BASE_URL` or a proxy) refuses the login or refresh and keeps the token. So does the
+`err` `Valid token required for this URI`: Scoutnet got no token although one was sent, so something on the way strips
+the `Authorization` header (a WARN says so). The provider never renews a token: `/api/refresh_token` only works on a
+live token, and replaces it with one that lasts 40 minutes.
+
+A blank variable counts as unset; a key that is set but shorter than 32 characters stops Keycloak from starting.
 
 **What this protects:** copies of the database, its backups and replicas, and `kc.sh export` files. **What it does
 not:** somebody who has both the database and the key (a shell in the pod, read access to the Kubernetes Secret, an

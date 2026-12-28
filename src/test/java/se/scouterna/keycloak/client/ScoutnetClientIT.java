@@ -201,33 +201,10 @@ public class ScoutnetClientIT {
     }
 
     @Test
-    void testTokenRefresh() {
-        if (username == null || password == null) {
-            return;
-        }
-
-        String correlationId = "test-refresh-" + System.currentTimeMillis();
-
-        // Get a persistent token first
-        AuthResult authResult = scoutnetClient.authenticate(
-            username, password, username,
-            "scoutid-keycloak-test", "ScoutID", "Integration Test",
-            correlationId);
-        assertTrue(authResult.isSuccess(), "Initial authentication should succeed");
-
-        String originalToken = authResult.getAuthResponse().getToken();
-
-        // Refresh the token
-        String refreshedToken = scoutnetClient.refreshToken(originalToken, java.time.Duration.ofSeconds(10), correlationId).bodyIfOk();
-        assertNotNull(refreshedToken, "Refreshed token should not be null");
-        assertFalse(refreshedToken.isEmpty(), "Refreshed token should not be empty");
-
-        // Verify the refreshed token works, as the stored token it becomes
-        assertTrue(scoutnetClient.profile(refreshedToken, java.time.Duration.ofSeconds(10), correlationId).ok(),
-            "Profile fetch with refreshed token should succeed");
-
-        System.out.println("Token refresh successful. Original and refreshed tokens are " +
-            (originalToken.equals(refreshedToken) ? "identical" : "different"));
+    void testDeadTokenIsRecognised() {
+        // the stored token is deleted for Scoutnet's own 401 only
+        assertTrue(scoutnetClient.profile("not-a-scoutnet-token", java.time.Duration.ofSeconds(10), "test-dead").tokenRefused());
+        assertTrue(scoutnetClient.roles("not-a-scoutnet-token", java.time.Duration.ofSeconds(10), "test-dead").tokenRefused());
     }
 
     @Test

@@ -99,23 +99,18 @@ public final class ScoutnetTokenStore {
 
     /** Whether {@link #afterFetch} has anything to write. */
     static boolean changesStored(Stored used, ScoutnetProfileSync.StoredKeyFetch fetch) {
-        return fetch.newToken() != null
-            || fetch.status() == ScoutnetProfileSync.StoredKeyFetch.Status.REVOKED
+        return fetch.status() == ScoutnetProfileSync.StoredKeyFetch.Status.REVOKED
             || used.previousKey() && fetch.status() == ScoutnetProfileSync.StoredKeyFetch.Status.FETCHED;
     }
 
     /**
-     * Updates the stored token after a fetch with {@code used}: a renewed one replaces it (whatever became of the rest of
-     * the fetch), a revoked one is deleted, and one that just worked under the previous key is encrypted with the active
-     * one. Any other refusal keeps it.
+     * Updates the stored token after a fetch with {@code used}: a revoked one is deleted, and one that just worked under
+     * the previous key is encrypted with the active one. Any other refusal keeps it.
      */
     public void afterFetch(RealmModel realm, UserModel user, Stored used, ScoutnetProfileSync.StoredKeyFetch fetch) {
         if (!changesStored(used, fetch)) return;
-        if (fetch.newToken() != null) {
-            store(realm, user, fetch.newToken());
-            log.debugf("Stored the renewed Scoutnet token (user id %s)", user.getId());
-        } else if (fetch.status() == ScoutnetProfileSync.StoredKeyFetch.Status.REVOKED) {
-            // By id: a token stored by a concurrent login or renewal is a new credential and stays.
+        if (fetch.status() == ScoutnetProfileSync.StoredKeyFetch.Status.REVOKED) {
+            // By id: a token stored by a concurrent login is a new credential and stays.
             user.credentialManager().removeStoredCredentialById(used.credentialId());
             log.infof("Deleted the stored Scoutnet token, which Scoutnet has revoked (user id %s)", user.getId());
         } else {

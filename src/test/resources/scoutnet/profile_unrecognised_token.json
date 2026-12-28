@@ -1,0 +1,9 @@
+{
+  "status": 401,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "err": "Token does not contain user data required for look up"
+  }
+}

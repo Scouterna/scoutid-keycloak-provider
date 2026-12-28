@@ -86,10 +86,10 @@ class ScoutnetTokenStoreTest {
         assertTrue(stored.previousKey());
         assertEquals(old, user.secret(), "not before it has been used");
 
-        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.UNAVAILABLE, null));
+        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.UNAVAILABLE));
         assertEquals(old, user.secret());
 
-        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.FETCHED, null));
+        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.FETCHED));
         assertNotEquals(old.split("\\.")[1], user.secret().split("\\.")[1]);
         assertFalse(ROTATED.read(realm, user.model).previousKey());
         assertEquals(TOKEN, ROTATED.read(realm, user.model).token());
@@ -100,23 +100,14 @@ class ScoutnetTokenStoreTest {
         STORE.store(realm, user.model, TOKEN);
         ScoutnetTokenStore.Stored stored = ROTATED.read(realm, user.model);
         ROTATED.store(realm, user.model, "newer");
-        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.FETCHED, null));
+        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.FETCHED));
         assertEquals("newer", ROTATED.read(realm, user.model).token());
-    }
-
-    @Test
-    void aRenewedTokenIsStored() {
-        STORE.store(realm, user.model, TOKEN);
-        for (Status status : new Status[] {Status.FETCHED, Status.UNAVAILABLE, Status.REJECTED}) {
-            STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(status, "renewed-" + status));
-            assertEquals("renewed-" + status, STORE.read(realm, user.model).token());
-        }
     }
 
     @Test
     void aRevokedTokenIsDeleted() {
         STORE.store(realm, user.model, TOKEN);
-        STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(Status.REVOKED, null));
+        STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(Status.REVOKED));
         assertTrue(user.credentials.isEmpty());
     }
 
@@ -125,15 +116,8 @@ class ScoutnetTokenStoreTest {
         STORE.store(realm, user.model, TOKEN);
         String value = user.secret();
         // as for a 404 from a wrong SCOUTNET_BASE_URL
-        STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(Status.REJECTED, null));
+        STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(Status.REJECTED));
         assertEquals(value, user.secret());
-    }
-
-    @Test
-    void aRenewedTokenIsKeptWhenTheRestIsRefused() {
-        STORE.store(realm, user.model, TOKEN);
-        STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(Status.REJECTED, "renewed"));
-        assertEquals("renewed", STORE.read(realm, user.model).token());
     }
 
     @Test
@@ -141,12 +125,12 @@ class ScoutnetTokenStoreTest {
         STORE.store(realm, user.model, TOKEN);
         ScoutnetTokenStore.Stored refused = STORE.read(realm, user.model);
         STORE.store(realm, user.model, "newer");
-        STORE.afterFetch(realm, user.model, refused, fetch(Status.REVOKED, null));
+        STORE.afterFetch(realm, user.model, refused, fetch(Status.REVOKED));
         assertEquals("newer", STORE.read(realm, user.model).token());
     }
 
-    private static StoredKeyFetch fetch(Status status, String newToken) {
-        return new StoredKeyFetch(status, null, newToken);
+    private static StoredKeyFetch fetch(Status status) {
+        return new StoredKeyFetch(status, null);
     }
 
     private static ScoutnetTokenStore store(Map<String, String> env) {
