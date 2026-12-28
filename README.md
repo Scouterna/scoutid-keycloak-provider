@@ -101,8 +101,8 @@ The realm attributes `scoutid.freshness.{low,standard,high}.minutes` override th
 Older data is fetched with the stored Scoutnet key (remember-me). If Scoutnet refuses (the key, or any request
 with a 4xx other than 429), or no key is stored, the refresh fails with `invalid_grant` and a login asks for the
 password. If Scoutnet does not answer (timeout, 5xx, 429), the stored data is used, but only up to a hard cap on
-its age, set per level by `scoutid.freshness.{low,standard,high}.cap.minutes`. The defaults are a maintainer's
-choice to change: standard 24 hours, low 7 days, high 0 (a high level client gets nothing older than its 15 minutes).
+its age, set per level by `scoutid.freshness.{low,standard,high}.cap.minutes`. The defaults are standard
+24 hours, low 7 days, high 0 (a high level client gets nothing older than its 15 minutes).
 
 To spare Scoutnet and Keycloak's request threads, each node waits at most 3 seconds for a whole answer, runs at
 most 8 such fetches at once and, after an unanswered one, does not ask about that user again for 2 minutes. In all
