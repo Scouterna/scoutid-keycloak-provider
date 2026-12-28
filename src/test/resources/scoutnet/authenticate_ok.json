@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VyX2lkIjo5MTAwMDAxLCJhcHBfaWQiOiJzY291dGlkLWUyZS1yZWNvcmQifQ.fake-signature",
+    "member": {
+      "member_no": 9100001,
+      "first_name": "\u00c5sa",
+      "last_name": "Testsson-\u00c4ngstr\u00f6m",
+      "email": "asa.testsson@example.test"
+    }
+  }
+}

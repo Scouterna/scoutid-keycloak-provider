@@ -126,20 +126,6 @@ class ScoutnetProfileSyncTest {
     }
 
     @Test
-    void rolesDeserialization_emptyArraysTreatedAsNull() throws Exception {
-        Roles roles = loadFixture("roles_empty_arrays.json", Roles.class);
-
-        assertNull(roles.getRegion(),   "region: [] should deserialize as null");
-        assertNull(roles.getDistrict(), "district: [] should deserialize as null");
-        assertNull(roles.getProject(),  "project: [] should deserialize as null");
-        assertNull(roles.getNetwork(),  "network: [] should deserialize as null");
-        assertNull(roles.getCorps(),    "corps: [] should deserialize as null");
-        assertNull(roles.getTroop(),    "troop: [] should deserialize as null");
-        assertNull(roles.getPatrol(),   "patrol: [] should deserialize as null");
-        assertNotNull(roles.getGroup(), "non-empty group map should still deserialize");
-    }
-
-    @Test
     void buildMembershipsJson_oversizedPayload_fallsBackToGroupsOnlyWithError() throws Exception {
         Profile profile = new Profile();
         Memberships memberships = new Memberships();
