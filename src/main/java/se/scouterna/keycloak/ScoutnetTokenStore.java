@@ -39,7 +39,7 @@ public final class ScoutnetTokenStore {
 
     /** The {@code app_id} under which Scoutnet issues this realm's persistent tokens. */
     static String appId(RealmModel realm) {
-        return "scoutid-keycloak-" + realm.getName();
+        return ScoutnetApp.fromEnvironment().id(realm.getName());
     }
 
     /**

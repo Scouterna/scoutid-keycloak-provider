@@ -13,6 +13,7 @@ public class ScoutnetTokenCredentialProviderFactory implements CredentialProvide
 
     @Override
     public void init(Config.Scope config) {
+        ScoutnetApp.fromEnvironment(); // refuses an invalid deployment name at startup
         if (!TokenCipher.fromEnvironment().configured()) {
             log.warnf("%s is not set (%d characters or more): no Scoutnet token is stored or used, so members type their "
                 + "password again when their data is too old", TokenCipher.ACTIVE, EnvSecrets.MIN_LENGTH);

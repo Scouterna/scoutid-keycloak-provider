@@ -169,6 +169,13 @@ Backups taken before still hold the clear text until they expire, and these toke
 retention of pre-release backups, or delete them, once the release is settled. (An earlier version cannot use an encrypted token:
 after a rollback those members type their password once.)
 
+Scoutnet keeps one token per member, `app_id` and `User-Agent`, so two deployments with the same `app_id` replace each
+other's stored tokens: logging in with "remember me" on dev would end the member's token in production. Production
+leaves `SCOUTID_DEPLOYMENT_NAME` unset (`app_id` `scoutid-keycloak-<realm>`, `app_name` `ScoutID`). Every other
+deployment sets it, for example to `dev` or `staging` (1 to 20 lowercase letters, digits or dashes, else Keycloak does
+not start), which gives `scoutid-keycloak-<name>-<realm>` and `ScoutID (<name>)`. Tokens stored before it was set stay
+under the old `app_id` until the member's next password login with "remember me" there.
+
 Scoutnet ties a token to the `User-Agent` that asked for it, and a login without an `app_id` revokes the member's
 earlier tokens of that agent. The provider therefore sends `ScoutID-Keycloak` for stored tokens and
 `ScoutID-Keycloak-login` for logins without "remember me". Changing the first name drops every stored token.

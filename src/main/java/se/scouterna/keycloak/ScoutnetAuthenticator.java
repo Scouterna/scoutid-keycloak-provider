@@ -25,7 +25,6 @@ import java.util.UUID;
 public class ScoutnetAuthenticator implements Authenticator {
 
     private static final Logger log = Logger.getLogger(ScoutnetAuthenticator.class);
-    private static final String APP_NAME = "ScoutID";
 
     private final ScoutnetClient scoutnetClient;
     private final ScoutnetProfileSync profileSync;
@@ -74,7 +73,7 @@ public class ScoutnetAuthenticator implements Authenticator {
             appId = ScoutnetTokenStore.appId(context.getRealm());
             deviceName = context.getUriInfo().getBaseUri().toString();
         }
-        AuthResult authResult = scoutnetClient.authenticate(username, password, logUsername, appId, APP_NAME, deviceName, correlationId);
+        AuthResult authResult = scoutnetClient.authenticate(username, password, logUsername, appId, ScoutnetApp.fromEnvironment().name(), deviceName, correlationId);
         if (!authResult.isSuccess()) {
             String messageKey = authResult.getError() == AuthResult.AuthError.INVALID_CREDENTIALS
                 ? "invalidUserMessage"
