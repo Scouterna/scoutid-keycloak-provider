@@ -16,6 +16,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -43,6 +44,27 @@ public class ScoutnetClient {
         .configure(DeserializationFeature.ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT, true);
 
     private static final Duration LOGIN_TIMEOUT = Duration.ofSeconds(10);
+
+    // Scoutnet ties a token to the User-Agent that asked for it (another one gets 401), and a login without an app_id
+    // revokes the member's earlier tokens of the same User-Agent. So: fixed names, not the JDK's (which changes with
+    // every Java update), and another one for the short-lived logins than for the stored, persistent tokens.
+    static final String PERSISTENT_USER_AGENT = "ScoutID-Keycloak";
+    static final String LOGIN_USER_AGENT = "ScoutID-Keycloak-login";
+
+    /**
+     * The User-Agent of a token that {@code authenticate} just returned: a persistent one names its app_id in the JWT
+     * payload. Not for renewed tokens, which do not: everything done with a stored token uses the persistent name.
+     */
+    static String loginUserAgent(String token) {
+        try {
+            String payload = token.split("\\.")[1];
+            boolean shortLived = SHARED_OBJECT_MAPPER.readTree(Base64.getUrlDecoder().decode(payload))
+                .path("app_id").isNull();
+            return shortLived ? LOGIN_USER_AGENT : PERSISTENT_USER_AGENT;
+        } catch (Exception e) {
+            return PERSISTENT_USER_AGENT;
+        }
+    }
 
     /**
      * Sends a request and waits at most {@code timeout} for the whole answer, body included.
@@ -121,6 +143,7 @@ public class ScoutnetClient {
             
             HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(AUTH_URL))
+                .header("User-Agent", appId == null ? LOGIN_USER_AGENT : PERSISTENT_USER_AGENT)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(jsonPayload))
@@ -174,14 +197,15 @@ public class ScoutnetClient {
     }
     
     /**
-     * Fetches the raw profile JSON for hashing purposes.
+     * Fetches the raw profile JSON for hashing purposes, with the token of a login just made.
      */
     public String getProfileJson(String token, String correlationId) {
-        return profile(token, LOGIN_TIMEOUT, correlationId).bodyIfOk();
+        return call("profile fetch", PROFILE_URL, false, token, loginUserAgent(token), LOGIN_TIMEOUT, correlationId).bodyIfOk();
     }
 
+    /** With a stored token. */
     public Reply profile(String token, Duration timeout, String correlationId) {
-        return call("profile fetch", PROFILE_URL, false, token, timeout, correlationId);
+        return call("profile fetch", PROFILE_URL, false, token, PERSISTENT_USER_AGENT, timeout, correlationId);
     }
 
     /**
@@ -201,14 +225,15 @@ public class ScoutnetClient {
     }
     
     /**
-     * Fetches the raw roles JSON for hashing purposes.
+     * Fetches the raw roles JSON for hashing purposes, with the token of a login just made.
      */
     public String getRolesJson(String token, String correlationId) {
-        return roles(token, LOGIN_TIMEOUT, correlationId).bodyIfOk();
+        return call("roles fetch", ROLES_URL, false, token, loginUserAgent(token), LOGIN_TIMEOUT, correlationId).bodyIfOk();
     }
 
+    /** With a stored token. */
     public Reply roles(String token, Duration timeout, String correlationId) {
-        return call("roles fetch", ROLES_URL, false, token, timeout, correlationId);
+        return call("roles fetch", ROLES_URL, false, token, PERSISTENT_USER_AGENT, timeout, correlationId);
     }
 
     /**
@@ -217,7 +242,8 @@ public class ScoutnetClient {
      * @return the reply; when ok, its body is the new token.
      */
     public Reply refreshToken(String currentToken, Duration timeout, String correlationId) {
-        Reply reply = call("token refresh", REFRESH_TOKEN_URL, true, currentToken, timeout, correlationId);
+        Reply reply = call("token refresh", REFRESH_TOKEN_URL, true, currentToken, PERSISTENT_USER_AGENT, timeout,
+            correlationId);
         if (!reply.ok()) return reply;
         try {
             AuthResponse auth = SHARED_OBJECT_MAPPER.readValue(reply.body(), AuthResponse.class);
@@ -231,11 +257,13 @@ public class ScoutnetClient {
     }
 
     /** A request authorised by a Scoutnet token. Never throws; no answer at all gives status 0. */
-    private Reply call(String what, String url, boolean post, String token, Duration timeout, String correlationId) {
+    private Reply call(String what, String url, boolean post, String token, String userAgent, Duration timeout,
+                       String correlationId) {
         try {
             HttpRequest.Builder request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .header("Authorization", "Bearer " + token)
+                .header("User-Agent", userAgent)
                 .header("Accept", "application/json");
             if (post) request.POST(HttpRequest.BodyPublishers.noBody());
 

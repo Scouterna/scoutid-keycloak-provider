@@ -222,9 +222,9 @@ public class ScoutnetClientIT {
         assertNotNull(refreshedToken, "Refreshed token should not be null");
         assertFalse(refreshedToken.isEmpty(), "Refreshed token should not be empty");
 
-        // Verify the refreshed token works
-        Profile profile = scoutnetClient.getProfile(refreshedToken, correlationId);
-        assertNotNull(profile, "Profile fetch with refreshed token should succeed");
+        // Verify the refreshed token works, as the stored token it becomes
+        assertTrue(scoutnetClient.profile(refreshedToken, java.time.Duration.ofSeconds(10), correlationId).ok(),
+            "Profile fetch with refreshed token should succeed");
 
         System.out.println("Token refresh successful. Original and refreshed tokens are " +
             (originalToken.equals(refreshedToken) ? "identical" : "different"));
