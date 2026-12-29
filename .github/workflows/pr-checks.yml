@@ -30,3 +30,15 @@ jobs:
           name: provider-jar
           path: target/*.jar
           if-no-files-found: error
+
+  # End-to-end test: the real ScoutID image with this PR's provider jar built in, Postgres, a mock
+  # Scoutnet and a fake BankID. The suite and this reusable workflow live in Scouterna/scoutid-keycloak.
+  # NOTE: this job fails until that workflow (e2e.yml, branch feat/e2e-foundation) is on its main
+  # branch; merge that first (see docs/test-and-release-plan.md there, "Merge order").
+  e2e:
+    needs: build
+    permissions:
+      contents: read
+    uses: Scouterna/scoutid-keycloak/.github/workflows/e2e.yml@main
+    with:
+      provider-jar-artifact: provider-jar
