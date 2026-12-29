@@ -62,16 +62,13 @@ class ScoutnetFetchStatusTest {
     }
 
     @Test
-    void scoutnetsOwn401MeansTheKeyIsDead() throws Exception {
+    void onlyScoutnetsOwn401MeansTheKeyIsDead() throws Exception {
         for (String name : new String[] {"profile_invalid_token", "profile_unrecognised_token"}) {
             assertStatus(REVOKED, recorded(name), name);
         }
         assertStatus(REVOKED, new Reply(401, "application/json; charset=utf-8", "{\"err\":\"Invalid token\"}"), "charset");
         assertStatus(REVOKED, new Reply(401, "application/json", "{\"err\":\"Token expired\"}"), "another wording");
-    }
 
-    @Test
-    void onlyThatAnswerMeansTheKeyIsDead() throws Exception {
         String err = recorded("profile_invalid_token").body();
         assertStatus(REJECTED, new Reply(401, "text/html", "<html>401 Authorization Required</html>"), "a proxy's page");
         assertStatus(REJECTED, new Reply(401, "text/html", err), "not JSON by type");
@@ -81,10 +78,7 @@ class ScoutnetFetchStatusTest {
         }
         assertStatus(REJECTED, new Reply(403, "application/json", err), "403");
         assertStatus(UNAVAILABLE, new Reply(503, "application/json", err), "503");
-    }
 
-    @Test
-    void scoutnetReceivingNoTokenKeepsTheKey() throws Exception {
         // one was sent, so something on the way stripped it
         Reply noToken = recorded("profile_no_token");
         assertTrue(noToken.tokenNotReceived());

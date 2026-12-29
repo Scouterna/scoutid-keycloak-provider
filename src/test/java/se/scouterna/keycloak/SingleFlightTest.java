@@ -49,32 +49,25 @@ class SingleFlightTest {
     }
 
     @Test
-    void waitersTakeASharedResult() throws Exception {
+    void waitersTakeASharedResultOrRunTheirOwnTask() throws Exception {
         assertEquals(1, runs(flight("down"::equals), "down", 4));
-    }
-
-    @Test
-    void waitersRunTheirOwnTaskOtherwise() throws Exception {
         assertEquals(5, runs(flight("down"::equals), "fresh", 4));
     }
 
     @Test
-    void aFailedTaskDoesNotBlockTheKey() {
+    void aFailedOrHangingTaskDoesNotBlockTheKey() throws Exception {
         SingleFlight<String> flight = flight(r -> true);
         assertThrows(IllegalStateException.class, () -> flight.run("user", () -> {
             throw new IllegalStateException("boom");
         }));
         assertEquals("ok", flight.run("user", () -> "ok"));
-    }
 
-    @Test
-    void waitersGiveUpOnATaskThatHangs() throws Exception {
-        SingleFlight<String> flight = new SingleFlight<>(r -> true, Duration.ofMillis(50), "gave up");
+        SingleFlight<String> hanging = new SingleFlight<>(r -> true, Duration.ofMillis(50), "gave up");
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch running = new CountDownLatch(1);
         var pool = Executors.newSingleThreadExecutor();
         try {
-            Future<String> leader = pool.submit(() -> flight.run("user", () -> {
+            Future<String> leader = pool.submit(() -> hanging.run("user", () -> {
                 running.countDown();
                 try {
                     release.await();
@@ -84,7 +77,7 @@ class SingleFlightTest {
                 return "done";
             }));
             running.await();
-            assertEquals("gave up", flight.run("user", () -> "never run"));
+            assertEquals("gave up", hanging.run("user", () -> "never run"));
             release.countDown();
             assertEquals("done", leader.get(5, TimeUnit.SECONDS));
         } finally {

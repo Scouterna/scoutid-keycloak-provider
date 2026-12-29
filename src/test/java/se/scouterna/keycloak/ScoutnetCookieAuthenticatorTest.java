@@ -1,81 +1,53 @@
 package se.scouterna.keycloak;
 
 import org.junit.jupiter.api.Test;
+import org.keycloak.models.UserModel;
+
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Tests for the pure logic in the cookie authenticator — fetch throttle,
- * username migration detection, and related utility methods.
- * These don't require mocking Keycloak.
- */
+/** The pure logic of the cookie authenticator: when it fetches, and the old usernames it renames. */
 class ScoutnetCookieAuthenticatorTest {
 
-    private final ScoutnetCookieAuthenticator authenticator = new ScoutnetCookieAuthenticator();
-
     @Test
-    void fetchNeeded_whenNoLastFetch() {
-        assertTrue(ScoutnetProfileSync.isFetchNeeded(null, 60));
+    void aFetchIsNeededWhenTheLastOneIsTooOld() {
+        record Row(String what, Long secondsAgo, int intervalMinutes, boolean needed) {}
+        for (Row row : List.of(
+                new Row("never fetched", null, 60, true),
+                new Row("interval exceeded", 7200L, 60, true),
+                new Row("within the interval", 300L, 60, false),
+                new Row("exactly at the interval", 3600L, 60, true),
+                new Row("zero interval", 0L, 0, true),
+                new Row("one minute, recent", 30L, 1, false),
+                new Row("one minute, old", 120L, 1, true))) {
+            String last = row.secondsAgo() == null ? null : String.valueOf(System.currentTimeMillis() - row.secondsAgo() * 1000);
+            assertEquals(row.needed(), ScoutnetProfileSync.isFetchNeeded(last, row.intervalMinutes()), row.what());
+        }
+        assertTrue(ScoutnetProfileSync.isFetchNeeded("not-a-number", 60), "an invalid timestamp");
+
+        // the time written at a password login is what the throttle reads
+        Map<String, String> attributes = new HashMap<>();
+        UserModel user = (UserModel) Proxy.newProxyInstance(UserModel.class.getClassLoader(), new Class<?>[] {UserModel.class},
+            (proxy, method, args) -> switch (method.getName()) {
+                case "setSingleAttribute" -> attributes.put((String) args[0], (String) args[1]);
+                case "getId" -> "user-id";
+                case "getFirstAttribute" -> attributes.get((String) args[0]);
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        ScoutnetProfileSync.recordFetch(user);
+        assertFalse(ScoutnetProfileSync.isFetchNeeded(user.getFirstAttribute(ScoutnetProfileSync.LAST_FETCH_ATTRIBUTE), 60));
     }
 
     @Test
-    void fetchNeeded_whenIntervalExceeded() {
-        String twoHoursAgo = String.valueOf(System.currentTimeMillis() - 120 * 60_000L);
-        assertTrue(ScoutnetProfileSync.isFetchNeeded(twoHoursAgo, 60));
-    }
-
-    @Test
-    void fetchNotNeeded_whenWithinInterval() {
-        String fiveMinutesAgo = String.valueOf(System.currentTimeMillis() - 5 * 60_000L);
-        assertFalse(ScoutnetProfileSync.isFetchNeeded(fiveMinutesAgo, 60));
-    }
-
-    @Test
-    void fetchNeeded_whenExactlyAtInterval() {
-        String exactlyOneHourAgo = String.valueOf(System.currentTimeMillis() - 60 * 60_000L);
-        assertTrue(ScoutnetProfileSync.isFetchNeeded(exactlyOneHourAgo, 60));
-    }
-
-    @Test
-    void fetchNeeded_whenInvalidTimestamp() {
-        assertTrue(ScoutnetProfileSync.isFetchNeeded("not-a-number", 60));
-    }
-
-    @Test
-    void fetchNeeded_whenZeroInterval() {
-        String justNow = String.valueOf(System.currentTimeMillis());
-        assertTrue(ScoutnetProfileSync.isFetchNeeded(justNow, 0));
-    }
-
-    @Test
-    void fetchNotNeeded_whenOneMinuteIntervalAndRecentFetch() {
-        String thirtySecondsAgo = String.valueOf(System.currentTimeMillis() - 30_000L);
-        assertFalse(ScoutnetProfileSync.isFetchNeeded(thirtySecondsAgo, 1));
-    }
-
-    @Test
-    void fetchNeeded_whenOneMinuteIntervalAndOldFetch() {
-        String twoMinutesAgo = String.valueOf(System.currentTimeMillis() - 120_000L);
-        assertTrue(ScoutnetProfileSync.isFetchNeeded(twoMinutesAgo, 1));
-    }
-
-    @Test
-    void needsMigration_legacyPipeFormat() {
+    void aLegacyUsernameIsMigrated() {
+        ScoutnetCookieAuthenticator authenticator = new ScoutnetCookieAuthenticator();
         assertTrue(authenticator.needsUsernameMigration("scoutnet|1234567"));
-    }
-
-    @Test
-    void needsMigration_alreadyMigrated() {
         assertFalse(authenticator.needsUsernameMigration("1234567@scoutnet"));
-    }
-
-    @Test
-    void needsMigration_nullUsername() {
         assertFalse(authenticator.needsUsernameMigration(null));
-    }
-
-    @Test
-    void migrateUsername_extractsMemberNo() {
         assertEquals("1234567@scoutnet", authenticator.migrateUsername("scoutnet|1234567"));
     }
 }

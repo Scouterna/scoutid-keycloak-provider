@@ -12,10 +12,10 @@ import se.scouterna.keycloak.client.dto.Roles;
 
 import java.io.InputStream;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class ScoutnetProfileSyncTest {
 
@@ -50,79 +50,36 @@ class ScoutnetProfileSyncTest {
     }
 
     @Test
-    void buildMembershipsJson_nullRoles_allFieldsPresent() throws Exception {
-        Profile profile = loadFixture("profile_input.json", Profile.class);
-
-        String result = ScoutnetProfileSync.buildMembershipsJson(profile, null);
-
-        assertNotNull(result);
-        JsonNode root = MAPPER.readTree(result);
-        assertTrue(root.has("groups"), "groups should always be present");
-        assertTrue(root.has("troops"), "troops should always be present");
-        assertTrue(root.has("patrols"), "patrols should always be present");
-        assertTrue(root.has("organisations"), "organisations should always be present");
-        assertTrue(root.has("regions"), "regions should always be present");
-        assertTrue(root.has("districts"), "districts should always be present");
-        assertTrue(root.has("corps"), "corps should always be present");
-        assertTrue(root.has("networks"), "networks should always be present");
-        assertFalse(root.has("projects"), "projects is currently disabled, see ScoutnetMemberships.projects");
-        assertTrue(root.path("troops").isEmpty(), "troops should be empty when roles is null");
-    }
-
-    @Test
-    void buildMembershipsJson_groupRoles_sortedByKey() throws Exception {
+    void incompleteInput() throws Exception {
         Profile profile = loadFixture("profile_input.json", Profile.class);
         Roles roles = loadFixture("roles_input.json", Roles.class);
 
-        String result = ScoutnetProfileSync.buildMembershipsJson(profile, roles);
-
-        JsonNode groupRoles = MAPPER.readTree(result).path("groups").path("999").path("roles");
-        assertEquals("group_committee_2", groupRoles.get(0).path("key").asText());
-        assertEquals("it_manager", groupRoles.get(1).path("key").asText());
-        assertEquals("nomination_committee", groupRoles.get(2).path("key").asText());
-        assertEquals("recruitment_responsible", groupRoles.get(3).path("key").asText());
-    }
-
-    @Test
-    void buildMembershipsJson_troopWithoutGroupInProfile_hasNullGroupId() throws Exception {
-        Profile profile = loadFixture("profile_input.json", Profile.class);
-        Roles roles = loadFixture("roles_input.json", Roles.class);
-
-        String result = ScoutnetProfileSync.buildMembershipsJson(profile, roles);
-
-        JsonNode troop12346 = MAPPER.readTree(result).path("troops").path("12346");
-        assertTrue(troop12346.path("groupId").isNull(), "groupId should be null for troop not found in profile");
-        assertFalse(troop12346.has("name"), "name should be absent for troop not found in profile");
-    }
-
-    @Test
-    void buildMembershipsJson_noRoleSummary_groupRolesHaveNoName() throws Exception {
-        Profile profile = loadFixture("profile_input.json", Profile.class);
-        profile.setRoleSummary(null);
-        Roles roles = loadFixture("roles_input.json", Roles.class);
-
-        String result = ScoutnetProfileSync.buildMembershipsJson(profile, roles);
-
-        JsonNode roles999 = MAPPER.readTree(result).path("groups").path("999").path("roles");
-        assertTrue(roles999.isArray() && roles999.size() > 0);
-        for (JsonNode roleItem : roles999) {
-            assertFalse(roleItem.has("name"), "role name should be absent when role_summary is null");
+        JsonNode root = MAPPER.readTree(ScoutnetProfileSync.buildMembershipsJson(profile, null));
+        for (String kind : new String[] {"groups", "troops", "patrols", "organisations", "regions", "districts", "corps", "networks"}) {
+            assertTrue(root.has(kind), "no roles: " + kind + " is still there");
         }
-    }
+        assertFalse(root.has("projects"), "projects is currently disabled, see ScoutnetMemberships.projects");
+        assertTrue(root.path("troops").isEmpty(), "no roles: no troops");
 
-    @Test
-    void buildMembershipsJson_nullMemberships_allFieldsPresentButEmpty() throws Exception {
-        Profile profile = new Profile();
-        profile.setMemberships(null);
+        root = MAPPER.readTree(ScoutnetProfileSync.buildMembershipsJson(profile, roles));
+        assertEquals(List.of("group_committee_2", "it_manager", "nomination_committee", "recruitment_responsible"),
+            root.path("groups").path("999").path("roles").findValuesAsText("key"), "group roles sorted by key");
+        JsonNode troop = root.path("troops").path("12346");
+        assertTrue(troop.path("groupId").isNull(), "a troop of a group not in the profile");
+        assertFalse(troop.has("name"), "a troop of a group not in the profile");
 
-        String result = ScoutnetProfileSync.buildMembershipsJson(profile, null);
+        profile.setRoleSummary(null);
+        JsonNode groupRoles = MAPPER.readTree(ScoutnetProfileSync.buildMembershipsJson(profile, roles))
+            .path("groups").path("999").path("roles");
+        assertTrue(groupRoles.size() > 0);
+        for (JsonNode role : groupRoles) assertFalse(role.has("name"), "no role summary: no role names");
 
-        assertNotNull(result);
-        JsonNode root = MAPPER.readTree(result);
-        assertTrue(root.path("groups").isEmpty(), "groups should be empty when profile has no memberships");
-        assertTrue(root.path("troops").isEmpty());
-        assertTrue(root.path("organisations").isEmpty());
-        assertTrue(root.path("regions").isEmpty());
+        Profile empty = new Profile();
+        empty.setMemberships(null);
+        root = MAPPER.readTree(ScoutnetProfileSync.buildMembershipsJson(empty, null));
+        for (String kind : new String[] {"groups", "troops", "organisations", "regions"}) {
+            assertTrue(root.has(kind) && root.path(kind).isEmpty(), "no memberships: " + kind);
+        }
     }
 
     @Test

@@ -16,24 +16,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DataFreshnessTest {
 
     @Test
-    void standardWithoutAClassScope() {
+    void theClassComesFromTheScopes() {
         assertEquals(DataFreshness.SecurityLevel.STANDARD, DataFreshness.securityLevel(Set.of("profile", "email")));
-    }
-
-    @Test
-    void classFromTheScope() {
         assertEquals(DataFreshness.SecurityLevel.LOW, DataFreshness.securityLevel(Set.of("scoutid-level-low")));
         assertEquals(DataFreshness.SecurityLevel.HIGH, DataFreshness.securityLevel(Set.of("scoutid-level-high")));
-    }
-
-    @Test
-    void theStricterClassWins() {
         assertEquals(DataFreshness.SecurityLevel.HIGH,
-            DataFreshness.securityLevel(Set.of("scoutid-level-low", "scoutid-level-high")));
-    }
-
-    @Test
-    void defaultsAndRealmAttributeNames() {
+            DataFreshness.securityLevel(Set.of("scoutid-level-low", "scoutid-level-high")), "the stricter wins");
         assertEquals(1440, DataFreshness.SecurityLevel.LOW.defaultMinutes);
         assertEquals(60, DataFreshness.SecurityLevel.STANDARD.defaultMinutes);
         assertEquals(15, DataFreshness.SecurityLevel.HIGH.defaultMinutes);
@@ -50,12 +38,10 @@ class DataFreshnessTest {
         assertUsable(Set.of("scoutid-level-high"), 10, true); // still fresh enough
         assertUsable(Set.of("scoutid-level-high"), 16, false);
         assertFalse(DataFreshness.usableWithoutScoutnet(realm(Map.of()), client(Set.of()), null), "never fetched");
-    }
 
-    @Test
-    void theRealmCanChangeTheCap() {
-        RealmModel realm = realm(Map.of("scoutid.freshness.high.cap.minutes", 30));
-        assertTrue(DataFreshness.usableWithoutScoutnet(realm, client(Set.of("scoutid-level-high")), minutesAgo(20)));
+        RealmModel longer = realm(Map.of("scoutid.freshness.high.cap.minutes", 30));
+        assertTrue(DataFreshness.usableWithoutScoutnet(longer, client(Set.of("scoutid-level-high")), minutesAgo(20)),
+            "the realm changes the cap");
     }
 
     private static void assertUsable(Set<String> scopes, int ageMinutes, boolean expected) {

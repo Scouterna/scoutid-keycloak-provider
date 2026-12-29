@@ -26,13 +26,15 @@ class RecordedResponsesTest {
     }
 
     @Test
-    void aTokenAndItsMember() throws Exception {
+    void aTokenAndItsMemberOrTheReasonForNone() throws Exception {
         for (String name : new String[] {"authenticate_ok", "authenticate_ok_minor"}) {
             AuthResponse auth = body(name, AuthResponse.class);
 
             assertFalse(auth.getToken().isEmpty(), name);
             assertTrue(auth.getMember().getMemberNo() > 0, name);
         }
+        assertEquals("Incorrect login: Invalid username or password",
+            body("authenticate_wrong_password", ErrorResponse.class).getSafeErrorMessage());
     }
 
     @Test
@@ -54,11 +56,5 @@ class RecordedResponsesTest {
         for (String kind : new String[] {"troops", "patrols", "organisations", "regions"}) {
             assertTrue(memberships.path(kind).isObject(), kind + " is an object also when Scoutnet sends []");
         }
-    }
-
-    @Test
-    void anErrorNamesItsReason() throws Exception {
-        assertEquals("Incorrect login: Invalid username or password",
-            body("authenticate_wrong_password", ErrorResponse.class).getSafeErrorMessage());
     }
 }

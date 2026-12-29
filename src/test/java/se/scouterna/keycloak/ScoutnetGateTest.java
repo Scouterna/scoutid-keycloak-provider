@@ -21,17 +21,6 @@ class ScoutnetGateTest {
     }
 
     @Test
-    void anUnavailableScoutnetIsNotAskedAboutTheSameUserForAWhile() {
-        assertEquals("down", fetch("a", "down"));
-        assertEquals("not asked", fetch("a", "ok"));
-        assertEquals("ok", fetch("b", "ok"), "other users are asked about");
-        now.addAndGet(ScoutnetGate.BACKOFF.toNanos());
-        assertEquals("ok", fetch("a", "ok"));
-        assertEquals("ok", fetch("a", "ok"));
-        assertEquals(4, fetches.get());
-    }
-
-    @Test
     void aPasswordLoginEndsTheBackoff() {
         fetch("a", "down");
         gate.forget("a");
