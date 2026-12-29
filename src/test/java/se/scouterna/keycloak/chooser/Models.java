@@ -44,10 +44,14 @@ final class Models {
     }
 
     private static UserSessionModel session(String id, UserModel user, String authTime) {
+        return noted(id, user, authTime == null ? Map.of() : Map.of("AUTH_TIME", authTime));
+    }
+
+    private static UserSessionModel noted(String id, UserModel user, Map<String, String> notes) {
         return (UserSessionModel) Proxy.newProxyInstance(Models.class.getClassLoader(), new Class<?>[] {UserSessionModel.class}, (proxy, m, args) -> switch (m.getName()) {
             case "getId" -> id;
             case "getUser" -> user;
-            case "getNote" -> "AUTH_TIME".equals(args[0]) ? authTime : null;
+            case "getNote" -> notes.get((String) args[0]);
             case "hashCode" -> id.hashCode();
             case "equals" -> proxy == args[0];
             case "toString" -> id;

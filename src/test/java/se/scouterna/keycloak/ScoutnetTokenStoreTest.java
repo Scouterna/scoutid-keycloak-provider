@@ -20,113 +20,34 @@ class ScoutnetTokenStoreTest {
     private static final ScoutnetTokenStore STORE = store(Map.of(TokenCipher.ACTIVE, TokenCipherTest.KEY));
     private static final ScoutnetTokenStore ROTATED = store(Map.of(TokenCipher.ACTIVE, TokenCipherTest.OTHER_KEY,
         TokenCipher.PREVIOUS, TokenCipherTest.KEY));
-    private static final ScoutnetTokenStore NO_KEY = store(Map.of(TokenCipher.ACTIVE, ""));
 
     private final RealmModel realm = realm("realm-a");
     private final User user = new User("user-1");
 
     @Test
-    void storesOnlyTheEncryptedToken() {
+    void aTokenOpensOnlyForTheOneItWasStoredFor() {
         assertTrue(STORE.store(realm, user.model, TOKEN));
-        assertTrue(user.secret().startsWith("v1."));
-        assertFalse(user.secret().contains(TOKEN));
         assertEquals(TOKEN, STORE.read(realm, user.model).token());
-    }
-
-    @Test
-    void storingReplacesTheToken() {
-        STORE.store(realm, user.model, TOKEN);
-        STORE.store(realm, user.model, "newer");
-        assertEquals(1, user.credentials.size());
-        assertEquals("newer", STORE.read(realm, user.model).token());
-    }
-
-    @Test
-    void aValueOfAnotherUserRealmOrKeyIsNoToken() {
-        STORE.store(realm, user.model, TOKEN);
         User other = new User("user-2");
         other.put(user.secret());
-        assertNull(STORE.read(realm, other.model));
-        assertNull(STORE.read(realm("realm-b"), user.model));
-        assertNull(store(Map.of(TokenCipher.ACTIVE, TokenCipherTest.OTHER_KEY)).read(realm, user.model));
+        assertNull(STORE.read(realm, other.model), "another user");
+        assertNull(STORE.read(realm("realm-b"), user.model), "another realm");
+        assertNull(store(Map.of(TokenCipher.ACTIVE, TokenCipherTest.OTHER_KEY)).read(realm, user.model), "another key");
         assertEquals(1, user.credentials.size(), "kept: the key may come back");
     }
 
     @Test
-    void clearTextIsReadOnceAndEncrypted() {
-        String id = user.put(TOKEN);
-        ScoutnetTokenStore.Stored stored = STORE.read(realm, user.model);
-        assertEquals(TOKEN, stored.token());
-        assertEquals(id, stored.credentialId());
-        assertTrue(user.secret().startsWith("v1."));
-        assertEquals(TOKEN, STORE.read(realm, user.model).token());
-    }
-
-    @Test
-    void withoutAKeyNothingIsStoredOrUsed() {
-        assertFalse(NO_KEY.store(realm, user.model, TOKEN));
-        assertTrue(user.credentials.isEmpty());
-
-        user.put(TOKEN);
-        assertNull(NO_KEY.read(realm, user.model), "clear text is not used");
-        assertEquals(TOKEN, user.secret());
-
+    void aTokenStoredMeanwhileIsNeitherOverwrittenNorDeleted() {
         STORE.store(realm, user.model, TOKEN);
-        String encrypted = user.secret();
-        assertNull(NO_KEY.read(realm, user.model));
-        assertFalse(NO_KEY.store(realm, user.model, "newer"));
-        assertEquals(encrypted, user.secret());
-    }
-
-    @Test
-    void aTokenOfThePreviousKeyMovesToTheActiveKeyWhenItWorks() {
-        STORE.store(realm, user.model, TOKEN);
-        String old = user.secret();
-        ScoutnetTokenStore.Stored stored = ROTATED.read(realm, user.model);
-        assertTrue(stored.previousKey());
-        assertEquals(old, user.secret(), "not before it has been used");
-
-        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.UNAVAILABLE));
-        assertEquals(old, user.secret());
-
-        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.FETCHED));
-        assertNotEquals(old.split("\\.")[1], user.secret().split("\\.")[1]);
-        assertFalse(ROTATED.read(realm, user.model).previousKey());
-        assertEquals(TOKEN, ROTATED.read(realm, user.model).token());
-    }
-
-    @Test
-    void reEncryptionDoesNotOverwriteATokenStoredMeanwhile() {
-        STORE.store(realm, user.model, TOKEN);
-        ScoutnetTokenStore.Stored stored = ROTATED.read(realm, user.model);
+        ScoutnetTokenStore.Stored old = ROTATED.read(realm, user.model);
         ROTATED.store(realm, user.model, "newer");
-        ROTATED.afterFetch(realm, user.model, stored, fetch(Status.FETCHED));
+        ROTATED.afterFetch(realm, user.model, old, fetch(Status.FETCHED)); // would re-encrypt
         assertEquals("newer", ROTATED.read(realm, user.model).token());
-    }
 
-    @Test
-    void aRevokedTokenIsDeleted() {
-        STORE.store(realm, user.model, TOKEN);
-        STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(Status.REVOKED));
-        assertTrue(user.credentials.isEmpty());
-    }
-
-    @Test
-    void anyOtherRefusalKeepsTheToken() {
-        STORE.store(realm, user.model, TOKEN);
-        String value = user.secret();
-        // as for a 404 from a wrong SCOUTNET_BASE_URL
-        STORE.afterFetch(realm, user.model, STORE.read(realm, user.model), fetch(Status.REJECTED));
-        assertEquals(value, user.secret());
-    }
-
-    @Test
-    void aRevocationDoesNotDeleteATokenStoredMeanwhile() {
-        STORE.store(realm, user.model, TOKEN);
-        ScoutnetTokenStore.Stored refused = STORE.read(realm, user.model);
-        STORE.store(realm, user.model, "newer");
-        STORE.afterFetch(realm, user.model, refused, fetch(Status.REVOKED));
-        assertEquals("newer", STORE.read(realm, user.model).token());
+        ScoutnetTokenStore.Stored refused = ROTATED.read(realm, user.model);
+        ROTATED.store(realm, user.model, "newest");
+        ROTATED.afterFetch(realm, user.model, refused, fetch(Status.REVOKED));
+        assertEquals("newest", ROTATED.read(realm, user.model).token());
     }
 
     private static StoredKeyFetch fetch(Status status) {

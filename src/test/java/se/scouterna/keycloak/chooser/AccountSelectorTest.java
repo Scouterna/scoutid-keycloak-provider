@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static se.scouterna.keycloak.chooser.AccountSelector.Candidate;
 import static se.scouterna.keycloak.chooser.AccountSelector.Outcome.*;
 
-/** One test per row of the selection rules. */
+/** The selection rules, one row each. */
 class AccountSelectorTest {
 
     private static final Candidate A = new Candidate("A", true, false);
@@ -18,103 +18,64 @@ class AccountSelectorTest {
     private static final Candidate B_EXPIRED_HINTED = new Candidate("B", false, true);
     private static final Candidate A_HINTED = new Candidate("A", true, true);
 
-    private static AccountSelector.Decision decide(List<Candidate> accounts, String bound, String prompt) {
-        return AccountSelector.decide(accounts, bound, prompt, false);
-    }
+    private record Row(String what, List<Candidate> accounts, String bound, String prompt, boolean hinted,
+                       AccountSelector.Outcome outcome, String user) {}
 
-    private static AccountSelector.Decision hinted(List<Candidate> accounts, String bound, String prompt) {
-        return AccountSelector.decide(accounts, bound, prompt, true);
+    @Test
+    void theSelectionRules() {
+        for (Row row : List.of(
+            new Row("no accounts", List.of(), null, null, false, LOGIN, null),
+            new Row("a live binding", List.of(A, B), "B", null, false, CHOOSER, null),
+            new Row("the only account", List.of(A), null, null, false, CHOOSER, null),
+            new Row("two accounts, no binding", List.of(A, B), null, null, false, CHOOSER, null),
+            new Row("an expired binding, one live account", List.of(A, B_EXPIRED), "B", null, false, CHOOSER, null),
+            new Row("only an expired account", List.of(B_EXPIRED), null, null, false, CHOOSER, null),
+            new Row("only an expired account, bound", List.of(B_EXPIRED), "B", null, false, CHOOSER, null),
+            new Row("one live, one expired", List.of(A, B_EXPIRED), null, null, false, CHOOSER, null),
+            new Row("bound to an unknown account", List.of(A), "gone", null, false, CHOOSER, null),
+            new Row("bound to an unknown account, none", List.of(A), "gone", "none", false, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("blank prompt", List.of(A), null, "  ", false, CHOOSER, null),
+            new Row("hint is the binding", List.of(A, B_HINTED), "B", null, true, SILENT, "B"),
+            new Row("hint is the only live account, unbound", List.of(A_HINTED, B_EXPIRED), null, null, true, CHOOSER, null),
+            new Row("hint is a live account, not the binding", List.of(A, B_HINTED), "A", null, true, CHOOSER, null),
+            new Row("hint, two live accounts, unbound", List.of(A, B_HINTED), null, null, true, CHOOSER, null),
+            new Row("hint is the only live account, bound elsewhere", List.of(A_HINTED, B_EXPIRED), "B", null, true, CHOOSER, null),
+            new Row("hint matches several", List.of(A_HINTED, B_HINTED), "A", null, true, CHOOSER, null),
+            new Row("hint matches several, none", List.of(A_HINTED, B_HINTED), "A", "none", true, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("hint is expired", List.of(A, B_EXPIRED_HINTED), null, null, true, PASSWORD, "B"),
+            new Row("hint is expired, bound elsewhere", List.of(A, B_EXPIRED_HINTED), "A", null, true, PASSWORD, "B"),
+            new Row("hint is the only account, expired", List.of(B_EXPIRED_HINTED), null, null, true, PASSWORD, "B"),
+            new Row("hint matches nothing", List.of(A, B), "A", null, true, CHOOSER, null),
+            new Row("hint, no accounts", List.of(), null, null, true, LOGIN, null),
+            new Row("hint to another account than the only one", List.of(A), null, null, true, CHOOSER, null),
+            new Row("hint to another account than the only, bound one", List.of(A), "A", null, true, CHOOSER, null),
+            new Row("hint under select_account", List.of(A, B_HINTED), null, "select_account", true, CHOOSER, null),
+            new Row("select_account with a binding", List.of(A, B), "A", "select_account", false, CHOOSER, null),
+            new Row("select_account with one account", List.of(A), null, "select_account", false, CHOOSER, null),
+            new Row("select_account without accounts", List.of(), null, "select_account", false, LOGIN, null),
+            new Row("select_account, expired account", List.of(B_EXPIRED), null, "select_account", false, CHOOSER, null),
+            new Row("prompt=login", List.of(A, B), "A", "login", false, LOGIN, null),
+            new Row("select_account login", List.of(A, B), "A", "select_account login", false, LOGIN, null),
+            new Row("prompt is case insensitive", List.of(A, B), "A", "SELECT_ACCOUNT", false, CHOOSER, null),
+            new Row("none uses the binding", List.of(A, B), "B", "none", false, SILENT, "B"),
+            new Row("none, hint is the binding", List.of(A, B_HINTED), "B", "none", true, SILENT, "B"),
+            new Row("none, hint on the device", List.of(A, B_HINTED), "A", "none", true, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("none, hint not on the device", List.of(A, B), "A", "none", true, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("none, hint expired", List.of(A, B_EXPIRED_HINTED), "A", "none", true, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("none, hint, unbound", List.of(A, B_HINTED), null, "none", true, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("none, hint expired, nothing live", List.of(B_EXPIRED_HINTED), null, "none", true, LOGIN, null),
+            new Row("none, hint, no accounts", List.of(), null, "none", true, LOGIN, null),
+            new Row("none, hint is the only live account, unbound", List.of(A_HINTED, B_EXPIRED), null, "none", true, SILENT, "A"),
+            new Row("none, one live account", List.of(A, B_EXPIRED), null, "none", false, SILENT, "A"),
+            new Row("none, two live accounts", List.of(A, B), null, "none", false, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("none, expired binding", List.of(A, B_EXPIRED), "B", "none", false, ACCOUNT_SELECTION_REQUIRED, null),
+            new Row("none, no accounts", List.of(), null, "none", false, LOGIN, null),
+            new Row("none, only expired", List.of(B_EXPIRED), null, "none", false, LOGIN, null),
+            new Row("none wins over select_account", List.of(A), null, "none select_account", false, SILENT, "A"),
+            new Row("none wins over login", List.of(A), null, "none login", false, SILENT, "A"))) {
+            AccountSelector.Decision d = AccountSelector.decide(row.accounts(), row.bound(), row.prompt(), row.hinted());
+            assertEquals(row.outcome(), d.outcome(), row.what());
+            assertEquals(row.user(), d.userId(), row.what());
+        }
     }
-
-    private static void check(AccountSelector.Outcome outcome, String user, AccountSelector.Decision d) {
-        assertEquals(outcome, d.outcome());
-        assertEquals(user, d.userId());
-    }
-
-    // no prompt
-    @Test void noAccountsGoesToThePasswordForm() { check(LOGIN, null, decide(List.of(), null, null)); }
-    @Test void anInteractiveLoginShowsTheChooserEvenWithABindingOrOneAccount() {
-        check(CHOOSER, null, decide(List.of(A), null, null));
-        check(CHOOSER, null, decide(List.of(A), "A", null));
-        check(CHOOSER, null, decide(List.of(A, B), "B", null));
-    }
-    @Test void expiredAccountsAndUnusableBindingsShowTheChooser() {
-        check(CHOOSER, null, decide(List.of(B_EXPIRED), null, null));
-        check(CHOOSER, null, decide(List.of(A, B_EXPIRED), "B", null));
-        check(CHOOSER, null, decide(List.of(A), "gone", null));
-    }
-    @Test void blankPromptIsNoPrompt() { check(CHOOSER, null, decide(List.of(A), null, "  ")); }
-
-    // login_hint: the website says which account it means
-    @Test void aHintToTheBoundLiveAccountIsUsedSilently() {
-        check(SILENT, "B", hinted(List.of(A, B_HINTED), "B", null));
-    }
-    @Test void aHintToAnotherLiveAccountShowsTheChooser() {
-        check(CHOOSER, null, hinted(List.of(A, B_HINTED), "A", null));
-        check(CHOOSER, null, hinted(List.of(A, B_HINTED), null, null));
-        check(CHOOSER, null, hinted(List.of(A_HINTED, B_EXPIRED), "B", null));
-        check(CHOOSER, null, hinted(List.of(A_HINTED), null, null));
-    }
-    @Test void aHintThatMatchesSeveralAccountsShowsTheChooser() {
-        check(CHOOSER, null, hinted(List.of(A_HINTED, B_HINTED), "A", null));
-        check(ACCOUNT_SELECTION_REQUIRED, null, hinted(List.of(A_HINTED, B_HINTED), "A", "none"));
-    }
-    @Test void aHintToAnExpiredAccountOpensThePasswordFormForIt() {
-        check(PASSWORD, "B", hinted(List.of(A, B_EXPIRED_HINTED), null, null));
-        check(PASSWORD, "B", hinted(List.of(A, B_EXPIRED_HINTED), "A", null));
-        check(PASSWORD, "B", hinted(List.of(B_EXPIRED_HINTED), null, null));
-    }
-    @Test void aHintThatMatchesNothingShowsTheChooserNeverTheBinding() {
-        check(CHOOSER, null, hinted(List.of(A), "A", null));
-        check(CHOOSER, null, hinted(List.of(A, B), "A", null));
-        check(LOGIN, null, hinted(List.of(), null, null));
-    }
-
-    @Test void aHintDoesNotSkipTheChooserUnderSelectAccount() { check(CHOOSER, null, hinted(List.of(A, B_HINTED), null, "select_account")); }
-
-    // prompt=select_account
-    @Test void selectAccountAlwaysShowsTheChooserEvenWithABindingOrOneAccount() {
-        check(CHOOSER, null, decide(List.of(A, B), "A", "select_account"));
-        check(CHOOSER, null, decide(List.of(A), null, "select_account"));
-    }
-    @Test void selectAccountWithoutAccountsGoesToThePasswordForm() { check(LOGIN, null, decide(List.of(), null, "select_account")); }
-    @Test void selectAccountShowsExpiredAccountsToo() { check(CHOOSER, null, decide(List.of(B_EXPIRED), null, "select_account")); }
-
-    // prompt=login
-    @Test void promptLoginNeverReusesASession() { check(LOGIN, null, decide(List.of(A, B), "A", "login")); }
-    @Test void promptLoginCombinedWithSelectAccountStillLogsIn() { check(LOGIN, null, decide(List.of(A, B), "A", "select_account login")); }
-
-    // prompt=none
-    @Test void noneUsesTheBinding() { check(SILENT, "B", decide(List.of(A, B), "B", "none")); }
-    @Test void noneUsesTheHintOnlyIfItIsTheBinding() { check(SILENT, "B", hinted(List.of(A, B_HINTED), "B", "none")); }
-    @Test void noneWithAHintToAnotherAccountIsAmbiguousAndGivesNothingAway() {
-        check(ACCOUNT_SELECTION_REQUIRED, null, hinted(List.of(A, B_HINTED), "A", "none"));
-        check(ACCOUNT_SELECTION_REQUIRED, null, hinted(List.of(A, B_HINTED), null, "none"));
-    }
-    @Test void noneAnswersAHintTheSameWhetherOrNotItNamesAnAccountOfTheDevice() {
-        // bound to A, hint names B (on the device) or X (not): the same answer, so the website learns nothing about the device
-        var onDevice = hinted(List.of(A, B_HINTED), "A", "none");
-        var notOnDevice = hinted(List.of(A, B), "A", "none");
-        assertEquals(onDevice, notOnDevice);
-        var expired = hinted(List.of(A, B_EXPIRED_HINTED), "A", "none");
-        assertEquals(onDevice, expired);
-    }
-    @Test void noneWithAHintAndNoLiveAccountIsLoginRequiredWhateverTheHintNames() {
-        check(LOGIN, null, hinted(List.of(B_EXPIRED_HINTED), null, "none"));
-        check(LOGIN, null, hinted(List.of(), null, "none"));
-    }
-    @Test void noneNeverUsesTheOnlyLiveAccountOfAWebsiteBoundElsewhere() { check(ACCOUNT_SELECTION_REQUIRED, null, decide(List.of(A), "gone", "none")); }
-    @Test void noneUsesAHintToTheOnlyLiveAccountOfAnUnboundWebsite() { check(SILENT, "A", hinted(List.of(A_HINTED, B_EXPIRED), null, "none")); }
-    @Test void noneUsesTheOnlyLiveAccount() { check(SILENT, "A", decide(List.of(A, B_EXPIRED), null, "none")); }
-    @Test void noneWithTwoLiveAccountsAndNoBindingIsAmbiguous() { check(ACCOUNT_SELECTION_REQUIRED, null, decide(List.of(A, B), null, "none")); }
-    @Test void noneWithAnExpiredBindingIsAmbiguous() { check(ACCOUNT_SELECTION_REQUIRED, null, decide(List.of(A, B_EXPIRED), "B", "none")); }
-    @Test void noneWithoutLiveAccountsIsLoginRequired() {
-        check(LOGIN, null, decide(List.of(), null, "none"));
-        check(LOGIN, null, decide(List.of(B_EXPIRED), null, "none"));
-    }
-    @Test void noneWinsOverSelectAccountAndLogin() {
-        check(SILENT, "A", decide(List.of(A), null, "none select_account"));
-        check(SILENT, "A", decide(List.of(A), null, "none login"));
-    }
-    @Test void promptValuesAreCaseInsensitive() { check(CHOOSER, null, decide(List.of(A, B), "A", "SELECT_ACCOUNT")); }
 }

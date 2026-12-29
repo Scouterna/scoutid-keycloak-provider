@@ -2,6 +2,7 @@ package se.scouterna.keycloak;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -13,23 +14,19 @@ class ScoutnetAppTest {
     }
 
     @Test
-    void productionKeepsItsAppIdAndName() {
-        for (ScoutnetApp app : new ScoutnetApp[] {ScoutnetApp.from(Map.of()), app(""), app("  ")}) {
-            assertEquals("scoutid-keycloak-scoutid", app.id("scoutid"));
-            assertEquals("ScoutID", app.name());
+    void eachDeploymentHasItsOwnAppAndProductionKeepsItsName() {
+        record Row(String deployment, String id, String name) {}
+        for (Row row : List.of(
+                new Row(null, "scoutid-keycloak-scoutid", "ScoutID"),
+                new Row("", "scoutid-keycloak-scoutid", "ScoutID"),
+                new Row("  ", "scoutid-keycloak-scoutid", "ScoutID"),
+                new Row("dev", "scoutid-keycloak-dev-scoutid", "ScoutID (dev)"),
+                new Row("pr-12", "scoutid-keycloak-pr-12-scoutid", "ScoutID (pr-12)"),
+                new Row("a".repeat(20), "scoutid-keycloak-" + "a".repeat(20) + "-scoutid", "ScoutID (" + "a".repeat(20) + ")"))) {
+            ScoutnetApp app = row.deployment() == null ? ScoutnetApp.from(Map.of()) : app(row.deployment());
+            assertEquals(row.id(), app.id("scoutid"), row.toString());
+            assertEquals(row.name(), app.name(), row.toString());
         }
-    }
-
-    @Test
-    void anotherDeploymentHasItsOwn() {
-        assertEquals("scoutid-keycloak-dev-scoutid", app("dev").id("scoutid"));
-        assertEquals("ScoutID (dev)", app("dev").name());
-        assertEquals("ScoutID (pr-12)", app("pr-12").name());
-        assertEquals("ScoutID (" + "a".repeat(20) + ")", app("a".repeat(20)).name());
-    }
-
-    @Test
-    void anInvalidNameIsRefused() {
         for (String name : new String[] {"Dev", "dev ", "test_1", "dev.example", "å", "a".repeat(21)}) {
             assertThrows(IllegalStateException.class, () -> app(name), name);
         }

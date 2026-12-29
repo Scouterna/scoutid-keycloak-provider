@@ -18,14 +18,11 @@ class ScoutnetClientUserAgentTest {
     }
 
     @Test
-    void aLoginTokenIsUsedWithTheUserAgentItWasIssuedTo() {
+    void aTokenIsUsedWithTheUserAgentItWasIssuedToAndAnUnreadableOneCountsAsPersistent() {
         // payloads shaped like Scoutnet's
         assertEquals(LOGIN_USER_AGENT, loginUserAgent(token("{\"user_id\":1,\"app_id\":null,\"exp\":2}")));
         assertEquals(PERSISTENT_USER_AGENT, loginUserAgent(token("{\"user_id\":1,\"app_id\":\"scoutid-keycloak-scoutid\"}")));
-    }
 
-    @Test
-    void anUnreadableTokenCountsAsAPersistentOne() {
         for (String token : new String[] {"", "opaque", "a.!!!.c", token("not json"), token("{}")}) {
             assertEquals(PERSISTENT_USER_AGENT, loginUserAgent(token), token);
         }

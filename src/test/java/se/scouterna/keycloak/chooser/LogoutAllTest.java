@@ -25,19 +25,16 @@ class LogoutAllTest {
     }
 
     @Test
-    void theTokenBelongsToTheAccountsOfTheBrowserInThisRealm() {
+    void theTokenWorksOnlyForThisBrowsersAccountsAndOnlyForAWhile() {
         String token = token(accounts("a", "b"));
         assertEquals(token, token(accounts("b", "a")), "the order is not part of it");
         assertNotEquals(token, token(accounts("a")));
         assertNotEquals(token, LogoutAll.token(keys, "other", accounts("a", "b"), "browser", 1000));
         DeviceCookieKeys other = new DeviceCookieKeys(Map.of(DeviceCookieKeys.ACTIVE, "ffffffffffffffffffffffffffffffff"));
         assertNotEquals(token, LogoutAll.token(other, "scoutid", accounts("a", "b"), "browser", 1000));
-    }
 
-    @Test
-    void theTokenWorksOnlyInItsBrowserAndOnlyForAWhile() {
         DeviceCookieData data = accounts("a");
-        String token = token(data);
+        token = token(data);
         assertTrue(valid(data, "browser", token, 999));
         assertFalse(valid(data, "browser", token, 1000), "expired");
         assertFalse(valid(data, "another-browser", token, 999));
