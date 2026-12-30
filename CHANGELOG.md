@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/Scouterna/scoutid-keycloak-provider/compare/v1.0.3...v1.1.0) (2026-12-30)
+
+
+### Features
+
+* keep data in refreshed and offline tokens fresh ([c3e02ed](https://github.com/Scouterna/scoutid-keycloak-provider/commit/c3e02ed6baee4fae14b3fc5a9f1bab6e42a69846))
+* per-client data freshness at login and silent auth ([bf9bc73](https://github.com/Scouterna/scoutid-keycloak-provider/commit/bf9bc7346a0216233faf10eb6527fca5f9214089))
+
 ## [1.0.3](https://github.com/Scouterna/scoutid-keycloak-provider/compare/v1.0.2...v1.0.3) (2026-12-30)
 
 
