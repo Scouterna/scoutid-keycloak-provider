@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.2.0](https://github.com/Scouterna/scoutid-keycloak-provider/compare/v1.1.0...v1.2.0) (2026-12-30)
+
+
+### Features
+
+* an app id per deployment (SCOUTID_DEPLOYMENT_NAME) ([5398dff](https://github.com/Scouterna/scoutid-keycloak-provider/commit/5398dff46f456e0790e39acb1cabb018f99fec21))
+* client policy executor that switches consent on for new clients only ([f44d3c3](https://github.com/Scouterna/scoutid-keycloak-provider/commit/f44d3c3ea66afadac38cc4906038f647c2416c05))
+* encrypt stored Scoutnet tokens at rest ([fcc5f00](https://github.com/Scouterna/scoutid-keycloak-provider/commit/fcc5f00505f7e258545b520870cc5e4fffc7982a))
+* multi-account login with an account chooser and a signed device cookie ([d2cbf8f](https://github.com/Scouterna/scoutid-keycloak-provider/commit/d2cbf8ff5505baaf37594b9d31aa30a635fdfaea))
+
+
+### Bug Fixes
+
+* an answer without a member is no login and no profile ([cf0c50c](https://github.com/Scouterna/scoutid-keycloak-provider/commit/cf0c50c05ba69e4bec2070788d8a7ac7fc23d611))
+* keep stored Scoutnet tokens across logins and Java updates ([bf56030](https://github.com/Scouterna/scoutid-keycloak-provider/commit/bf560307238080a21ab4436828a702cc7329c31c))
+* stop renewing Scoutnet tokens, delete them only when Scoutnet calls them dead ([9f6897f](https://github.com/Scouterna/scoutid-keycloak-provider/commit/9f6897fec501fb9e3f6414cff15ea99e0ad3c91d))
+
+
+### Documentation
+
+* multi-account login ([f3e5c73](https://github.com/Scouterna/scoutid-keycloak-provider/commit/f3e5c73e397f2ee1f7c226ee292c59067ecd7e19))
+* stored token encryption, key rotation and local dev secrets ([f5fd896](https://github.com/Scouterna/scoutid-keycloak-provider/commit/f5fd89684ed25c36197ad761b8a61f5a922f8bc9))
+* the outage caps are decided ([c353cc9](https://github.com/Scouterna/scoutid-keycloak-provider/commit/c353cc928fbf1a996a993f3d9783f496576526af))
+
 ## [1.1.0](https://github.com/Scouterna/scoutid-keycloak-provider/compare/v1.0.3...v1.1.0) (2026-12-30)
 
 
