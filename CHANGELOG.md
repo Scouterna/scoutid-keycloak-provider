@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.3](https://github.com/Scouterna/scoutid-keycloak-provider/compare/v1.0.2...v1.0.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* record the Scoutnet fetch time at password login ([ffbcb82](https://github.com/Scouterna/scoutid-keycloak-provider/commit/ffbcb826500ed6a90a43bd9a4a144625256d4c70))
+
 ## [1.0.2](https://github.com/Scouterna/scoutid-keycloak-provider/compare/v1.0.1...v1.0.2) (2026-11-10)
 
 
