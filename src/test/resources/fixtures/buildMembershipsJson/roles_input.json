@@ -5,7 +5,15 @@
     }
   },
   "region": {},
-  "project": {},
+  "project": {
+    "54322": {
+      "11": "leader"
+    },
+    "54321": {
+      "138": "project_admin",
+      "145": "api_admin"
+    }
+  },
   "network": {},
   "corps": {},
   "district": {},

@@ -12,7 +12,7 @@
   "sid": "2ydwZZzY7QLyQRPJwshpqA==",
   "at_hash": "PiuEcolSMoVUUpe5YeQNsA==",
   "acr": "1",
-  "scope": "openid profile email phone scoutnet-memberships",
+  "scope": "openid profile email phone scoutnet-memberships scoutnet-projects",
 
   "preferred_username": "scoutnet|9876543",
 
@@ -81,7 +81,8 @@
     "regions": {},
     "districts": {},
     "corps": {},
-    "networks": {},
-    "projects": {}
-  }
+    "networks": {}
+  },
+
+  "project_roles": ["54321:project_admin", "54322:leader"]
 }

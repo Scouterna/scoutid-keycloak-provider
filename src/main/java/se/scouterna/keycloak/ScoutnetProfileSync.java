@@ -255,6 +255,13 @@ public class ScoutnetProfileSync {
             user.removeAttribute("memberships");
         }
 
+        List<String> projectRoles = buildProjectRoles(roles);
+        if (!projectRoles.isEmpty()) {
+            user.setAttribute("project_roles", projectRoles);
+        } else {
+            user.removeAttribute("project_roles");
+        }
+
         // Remove attributes superseded by memberships
         user.removeAttribute("scoutnet_definitions");
         user.removeAttribute("scoutnet_troops");
@@ -310,7 +317,6 @@ public class ScoutnetProfileSync {
         memberships.setDistricts(new LinkedHashMap<>());
         memberships.setCorps(new LinkedHashMap<>());
         memberships.setNetworks(new LinkedHashMap<>());
-        // memberships.setProjects(new LinkedHashMap<>()); // Disabled: see ScoutnetMemberships.projects
 
         // Groups
         if (profile.getMemberships() != null && profile.getMemberships().getGroup() != null) {
@@ -337,7 +343,6 @@ public class ScoutnetProfileSync {
             memberships.setDistricts(buildSimpleRoleEntries(roles.getDistrict()));
             memberships.setCorps(buildSimpleRoleEntries(roles.getCorps()));
             memberships.setNetworks(buildSimpleRoleEntries(roles.getNetwork()));
-            // memberships.setProjects(buildSimpleRoleEntries(roles.getProject())); // Disabled: see ScoutnetMemberships.projects
         }
 
         try {
@@ -355,6 +360,22 @@ public class ScoutnetProfileSync {
             log.warnf("Could not serialize memberships: %s", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * The roles held on Scoutnet projects, as "&lt;project id&gt;:&lt;role key&gt;". One attribute value per role, since
+     * all of them in one JSON value could outgrow {@link #KEYCLOAK_ATTRIBUTE_MAX_LENGTH}.
+     */
+    static List<String> buildProjectRoles(Roles roles) {
+        if (roles == null || roles.getProject() == null) return List.of();
+        SortedSet<String> result = new TreeSet<>();
+        roles.getProject().forEach((projectId, held) -> {
+            if (held == null) return;
+            for (String roleKey : held.values()) {
+                if (roleKey != null && !roleKey.isBlank()) result.add(projectId + ":" + roleKey);
+            }
+        });
+        return List.copyOf(result);
     }
 
     private static Map<String, NamedRoleEntry> buildNamedRoleEntries(

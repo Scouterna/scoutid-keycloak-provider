@@ -23,8 +23,9 @@ ScoutID utökar de standardiserade OIDC-scopesen `profile`, `email` och `phone` 
 | `email` | `email`, `email_verified`, `scouterna_email`, `alt_email` |
 | `phone` | `phone_number` |
 | `scoutnet-memberships` | `primary_group_name`, `primary_group_no`, `memberships`, `group_emails_json` |
+| `scoutnet-projects` | `project_roles` |
 
-Klienter som behöver organisationsdata lägger till `scoutnet-memberships` under **Clients** → klient → **Client scopes** → **Add client scope**.
+Klienter som behöver organisationsdata lägger till `scoutnet-memberships` under **Clients** → klient → **Client scopes** → **Add client scope**. Klienter som behöver roller i Scoutnet-projekt (evenemang, kurser) lägger till `scoutnet-projects` på samma sätt.
 
 ## Autentisering och auktorisering
 
