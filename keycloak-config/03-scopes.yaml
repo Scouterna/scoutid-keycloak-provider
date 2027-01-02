@@ -225,3 +225,25 @@ clientScopes:
           access.token.claim: "true"
           userinfo.token.claim: "true"
           introspection.token.claim: "true"
+
+  # Roles on Scoutnet projects (events, courses), one "<project id>:<role key>" per value.
+  # A scope of its own: a project's service seldom needs the group roles, and the other way round.
+  - name: scoutnet-projects
+    description: "Roles on Scoutnet projects, such as events and courses"
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "true"
+      display.on.consent.screen: "true"
+    protocolMappers:
+      - name: project_roles
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        config:
+          user.attribute: project_roles
+          claim.name: project_roles
+          jsonType.label: String
+          multivalued: "true"
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+          introspection.token.claim: "true"

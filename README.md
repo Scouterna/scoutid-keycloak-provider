@@ -191,6 +191,7 @@ log in with their password once.
 | `email` | `email`, `email_verified`, `scouterna_email`, `alt_email` *(optional)* |
 | `phone` | `phone_number` |
 | `scoutnet-memberships` | `primary_group_name`, `primary_group_no`, `memberships`, `group_emails_json` *(optional)* |
+| `scoutnet-projects` | `project_roles` *(optional)* |
 | *(stored, not exposed)* | `firstlast` (used to derive group email addresses), `scoutnet_profile_hash` (change detection) |
 
 #### The `memberships` claim
@@ -202,11 +203,25 @@ log in with their password once.
 | `groups` | `name`, `is_primary`, `roles[]` |
 | `troops` | `name` *(if known)*, `groupId` *(int, null if unknown)*, `roles[]` |
 | `patrols` | `name` *(if known)*, `groupId` *(int, null if unknown)*, `roles[]` |
-| `organisations`, `regions`, `districts`, `corps`, `networks`, `projects` | `roles[]` |
+| `organisations`, `regions`, `districts`, `corps`, `networks` | `roles[]` |
 
 Each role is `{"id": <int>, "key": "<string>", "name": "<string>"}`. Display name (`name`) is only populated for group-level roles where a translation is available from Scoutnet.
 
 See config_support/access_token_example.json for a full example.
+
+#### The `project_roles` claim
+
+The member's roles on Scoutnet projects (events, courses), as a list of `"<project id>:<role key>"`:
+
+```json
+"project_roles": ["54321:project_admin", "54322:leader"]
+```
+
+- It has the roles Scoutnet lists for the member, such as `project_admin`. It does not say whether they are registered
+  on the project.
+- It is left out for a member without project roles, and when Scoutnet did not answer about roles at login.
+- It is not part of `memberships`, which has to fit in one attribute value of 2048 characters. Here each role is a value
+  of its own.
 
 ### Using scoutid as sub
 

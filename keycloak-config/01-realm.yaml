@@ -177,6 +177,14 @@ userProfile:
         view: [admin, user]
         edit: [admin]
 
+    - name: project_roles
+      displayName: Roller i projekt
+      group: scout
+      multivalued: true
+      permissions:
+        view: [admin, user]
+        edit: [admin]
+
     - name: group_emails_json
       displayName: Kåre-postadresser
       group: scout

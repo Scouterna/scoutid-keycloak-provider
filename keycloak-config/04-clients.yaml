@@ -13,6 +13,7 @@ clients:
       - email
       - phone
       - scoutnet-memberships
+      - scoutnet-projects
 
   # Keep the admin console on the built-in browser flow so admin login still works
   - clientId: security-admin-console
@@ -39,6 +40,7 @@ clients:
       - email
       - phone
       - scoutnet-memberships
+      - scoutnet-projects
 
   - clientId: scout-it-client
     name: Scout IT Client
@@ -54,3 +56,4 @@ clients:
       - email
       - phone
       - scoutnet-memberships
+      - scoutnet-projects

@@ -58,7 +58,7 @@ class ScoutnetProfileSyncTest {
         for (String kind : new String[] {"groups", "troops", "patrols", "organisations", "regions", "districts", "corps", "networks"}) {
             assertTrue(root.has(kind), "no roles: " + kind + " is still there");
         }
-        assertFalse(root.has("projects"), "projects is currently disabled, see ScoutnetMemberships.projects");
+        assertFalse(root.has("projects"), "projects have a claim of their own, project_roles");
         assertTrue(root.path("troops").isEmpty(), "no roles: no troops");
 
         root = MAPPER.readTree(ScoutnetProfileSync.buildMembershipsJson(profile, roles));
@@ -79,6 +79,19 @@ class ScoutnetProfileSyncTest {
         root = MAPPER.readTree(ScoutnetProfileSync.buildMembershipsJson(empty, null));
         for (String kind : new String[] {"groups", "troops", "organisations", "regions"}) {
             assertTrue(root.has(kind) && root.path(kind).isEmpty(), "no memberships: " + kind);
+        }
+    }
+
+    @Test
+    void projectRoles() throws Exception {
+        Roles roles = loadFixture("roles_input.json", Roles.class);
+        assertEquals(List.of("54321:api_admin", "54321:project_admin", "54322:leader"),
+            ScoutnetProfileSync.buildProjectRoles(roles));
+
+        assertEquals(List.of(), ScoutnetProfileSync.buildProjectRoles(null), "no answer about roles");
+        // Scoutnet writes an empty object as []
+        for (String none : new String[] {"{}", "{\"project\": []}", "{\"project\": {\"54321\": []}}"}) {
+            assertEquals(List.of(), ScoutnetProfileSync.buildProjectRoles(MAPPER.readValue(none, Roles.class)), none);
         }
     }
 
